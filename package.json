@@ -29,12 +29,12 @@
     "version-packages": "changeset version && npm pkg set version=$(node -p \"require('./packages/sdk/package.json').version\")"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "1.0.1",
-    "@changesets/cli": "3.0.3",
-    "@oxlint/plugins": "1.92.0",
-    "oxfmt": "0.77.0",
-    "oxlint": "1.92.0",
-    "oxlint-tsgolint": "7.0.2006",
-    "turbo": "2.11.10"
+    "@changesets/changelog-github": "2.0.0",
+    "@changesets/cli": "3.1.0",
+    "@oxlint/plugins": "1.95.0",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "turbo": "2.11.13"
   }
 }
