@@ -18,7 +18,7 @@ import type {
   HeadingLevel,
   ImageBlock,
   SectionBlock,
-  SocialPlatform,
+  BuiltInSocialPlatform,
   SpacingValue,
   TemplateContent,
   TemplateSettings,
@@ -82,7 +82,7 @@ export const PLACEHOLDER_URL = 'https://your-website.com'
 const CARD_RADIUS = 12
 
 /** Home pages the sample social icons link to, until the author enters their own profiles. */
-const SOCIAL_HOME = new Map<SocialPlatform, string>([
+const SOCIAL_HOME = new Map<BuiltInSocialPlatform, string>([
   ['instagram', 'https://instagram.com/'],
   ['linkedin', 'https://linkedin.com/'],
   ['youtube', 'https://youtube.com/'],
@@ -389,7 +389,7 @@ export class EmailDesignKit {
     return createHtmlBlock({ content, styles: { padding } })
   }
 
-  social(platforms: SocialPlatform[]): Block {
+  social(platforms: BuiltInSocialPlatform[]): Block {
     return createSocialIconsBlock({
       icons: platforms.map((platform) => ({
         id: generateId(),
