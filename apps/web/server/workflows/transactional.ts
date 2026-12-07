@@ -4,18 +4,6 @@ import {
   failTransactionalStep,
   planTransactionalStep
 } from './steps/transactional'
-import type { DeliveryPlan } from '../lib/transactional/TransactionalService'
-
-async function untilDue(
-  plan: DeliveryPlan,
-  messageId: string,
-  organizationId?: string
-): Promise<DeliveryPlan> {
-  if (plan.action !== 'deliver' || plan.delayMs <= 0) return plan
-  await sleep(plan.delayMs)
-
-  return untilDue(await planTransactionalStep(messageId, organizationId), messageId, organizationId)
-}
 
 /**
  * Delivers one transactional email: waits until `scheduledAt` when scheduled
@@ -28,14 +16,11 @@ async function untilDue(
  */
 export async function sendTransactionalWorkflow(messageId: string, organizationId?: string) {
   'use workflow'
-
-  const plan = await untilDue(
-    await planTransactionalStep(messageId, organizationId),
-    messageId,
-    organizationId
-  )
+  const plan = await planTransactionalStep(messageId, organizationId)
 
   if (plan.action === 'skip') return { messageId, status: plan.status, skipped: true }
+
+  if (plan.delayMs > 0) await sleep(plan.delayMs)
 
   try {
     return await deliverTransactionalStep(messageId, organizationId)

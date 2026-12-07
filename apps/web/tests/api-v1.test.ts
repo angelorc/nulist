@@ -61,6 +61,23 @@ describe('emails.update', () => {
     expect(platform.mail.to('later@example.test')).toHaveLength(1)
   })
 
+  it('lets the run stored on a never rescheduled email deliver it once, even when it wakes early', async () => {
+    const org = await platform.organization('Waiting run')
+    const { transactional } = org.services
+
+    const { email } = await transactional.send(
+      scheduled('waiting@example.test', new Date(Date.now() + HOUR_MS)),
+      null
+    )
+
+    const run = await runOf(email.id)
+
+    expect(run).not.toBeNull()
+    expect((await transactional.deliver(email.id, run ?? undefined)).status).toBe('sent')
+    expect((await transactional.deliver(email.id, run ?? undefined)).status).toBe('sent')
+    expect(platform.mail.to('waiting@example.test')).toHaveLength(1)
+  })
+
   it('refuses a reschedule overtaken by another one and cancels its run', async () => {
     const org = await platform.organization('Reschedule race')
     const { transactional } = org.services
