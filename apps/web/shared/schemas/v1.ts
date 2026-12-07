@@ -35,7 +35,12 @@ import {
   contactFilterSchema,
   contactUpdateSchema
 } from './contacts'
-import { importModeSchema, importMappingSchema, importSubscriptionStatusSchema } from './imports'
+import {
+  MAX_IMPORT_CSV_BYTES,
+  importModeSchema,
+  importMappingSchema,
+  importSubscriptionStatusSchema
+} from './imports'
 import { listInputSchema, listUpdateSchema } from './lists'
 import { HTTP_METHODS, MESSAGE_STATUSES, STATUS_CLASSES, analyticsQuerySchema } from './logs'
 import { segmentInputSchema, segmentUpdateSchema } from './segments'
@@ -290,7 +295,10 @@ export const v1WebhookDeliveryParamsSchema = z.object({
 
 export const v1ImportCreateSchema = z.object({
   fileName: z.string().trim().min(1).max(255).default('api.csv'),
-  csv: z.string().min(1, 'The CSV is empty'),
+  csv: z
+    .string()
+    .min(1, 'The CSV is empty')
+    .max(MAX_IMPORT_CSV_BYTES, 'The CSV is larger than 50 MB'),
   mapping: importMappingSchema,
   mode: importModeSchema.default('merge'),
   listId: z.uuid('listId must be a UUID').nullish(),

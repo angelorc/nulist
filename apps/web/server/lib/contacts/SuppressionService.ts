@@ -75,6 +75,37 @@ export class SuppressionService {
     return row
   }
 
+  async addNew(emails: readonly string[], reason: SuppressionReason, source: string, tx: Executor) {
+    if (!emails.length) return []
+
+    return tx
+      .insert(suppressions)
+      .values(
+        emails.map((email) =>
+          this.scope.values({ email: SuppressionService.normalize(email), reason, source })
+        )
+      )
+      .onConflictDoNothing({ target: [suppressions.organizationId, suppressions.email] })
+      .returning()
+  }
+
+  async removeAll(emails: readonly string[], tx: Executor) {
+    if (!emails.length) return []
+
+    return tx
+      .delete(suppressions)
+      .where(
+        and(
+          this.scope.eq(suppressions.organizationId),
+          inArray(
+            suppressions.email,
+            emails.map((email) => SuppressionService.normalize(email))
+          )
+        )
+      )
+      .returning()
+  }
+
   /**
    * Lifts the suppression. With `reasons`, only a row that still has one of them is deleted:
    * the check is part of the DELETE, so a bounce or complaint recorded meanwhile stays.

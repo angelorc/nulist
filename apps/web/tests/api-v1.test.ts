@@ -1,5 +1,7 @@
 import { WebhookSignature } from '@nulist/sdk'
-import { afterAll, describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import { messages } from '../server/db/schema'
 import { InvalidStateError, NotFoundError, ValidationError } from '../server/lib/core/errors'
 import { transactionalEmailSchema } from '../shared/schemas/transactional'
 import { TestPlatform } from './support/platform'
@@ -11,6 +13,15 @@ afterAll(() => platform.dispose())
 
 const HOUR_MS = 3_600_000
 
+async function runOf(messageId: string): Promise<string | null> {
+  const [row] = await platform.db
+    .select({ runId: messages.runId })
+    .from(messages)
+    .where(eq(messages.id, messageId))
+
+  return row?.runId ?? null
+}
+
 function scheduled(to: string, at: Date) {
   return transactionalEmailSchema.parse({
     to,
@@ -21,7 +32,7 @@ function scheduled(to: string, at: Date) {
 }
 
 describe('emails.update', () => {
-  it('moves a scheduled email to a new time, starts a new run and leaves the old run idle', async () => {
+  it('hands a rescheduled email to the new run only, which waits for the new time', async () => {
     const org = await platform.organization('Reschedule')
     const { transactional } = org.services
 
@@ -30,19 +41,85 @@ describe('emails.update', () => {
       null
     )
 
-    const runsBefore = platform.launched('sendTransactional').length
+    const oldRun = await runOf(email.id)
     const later = new Date(Date.now() + 5 * HOUR_MS)
 
     const moved = await transactional.reschedule(email.id, later, org.actor)
+    const newRun = await runOf(email.id)
 
     expect(moved).toMatchObject({ status: 'scheduled', scheduledAt: later.toISOString() })
-    expect(platform.launched('sendTransactional')).toHaveLength(runsBefore + 1)
-    expect(platform.jobs.launched.at(-1)?.args).toEqual([org.id, email.id])
+    expect(newRun).not.toBe(oldRun)
+    expect(platform.launched('cancel').map(({ args }) => args[0])).toContain(oldRun)
 
-    const early = await transactional.deliver(email.id)
+    const wokeEarly = await transactional.plan(email.id, later.getTime() - HOUR_MS)
 
-    expect(early.status).toBe('scheduled')
+    expect(wokeEarly).toEqual({ action: 'deliver', status: 'scheduled', delayMs: HOUR_MS })
+    expect((await transactional.deliver(email.id, oldRun ?? undefined)).status).toBe('scheduled')
     expect(platform.mail.to('later@example.test')).toHaveLength(0)
+
+    expect((await transactional.deliver(email.id, newRun ?? undefined)).status).toBe('sent')
+    expect(platform.mail.to('later@example.test')).toHaveLength(1)
+  })
+
+  it('refuses a reschedule overtaken by another one and cancels its run', async () => {
+    const org = await platform.organization('Reschedule race')
+    const { transactional } = org.services
+
+    const { email } = await transactional.send(
+      scheduled('race@example.test', new Date(Date.now() + HOUR_MS)),
+      null
+    )
+
+    const winnerAt = new Date(Date.now() + 3 * HOUR_MS)
+    const launch = vi.spyOn(platform.jobs, 'sendTransactional')
+
+    launch.mockImplementationOnce(async () => {
+      await transactional.reschedule(email.id, winnerAt, org.actor)
+
+      return 'run_overtaken'
+    })
+
+    try {
+      await expect(
+        transactional.reschedule(email.id, new Date(Date.now() + 2 * HOUR_MS), org.actor)
+      ).rejects.toMatchObject({ code: 'concurrent_update' })
+    } finally {
+      launch.mockRestore()
+    }
+
+    expect(await transactional.get(email.id)).toMatchObject({
+      scheduledAt: winnerAt.toISOString()
+    })
+    expect(await runOf(email.id)).not.toBe('run_overtaken')
+    expect(platform.launched('cancel').map(({ args }) => args[0])).toContain('run_overtaken')
+  })
+
+  it('keeps the previous time and run when the new run cannot be started', async () => {
+    const org = await platform.organization('Reschedule launch failure')
+    const { transactional } = org.services
+    const at = new Date(Date.now() + HOUR_MS)
+
+    const { email } = await transactional.send(scheduled('kept@example.test', at), null)
+
+    const run = await runOf(email.id)
+
+    const launch = vi
+      .spyOn(platform.jobs, 'sendTransactional')
+      .mockRejectedValueOnce(new Error('workflow backend down'))
+
+    try {
+      await expect(
+        transactional.reschedule(email.id, new Date(Date.now() + 2 * HOUR_MS), org.actor)
+      ).rejects.toMatchObject({ status: 503 })
+    } finally {
+      launch.mockRestore()
+    }
+
+    expect(await transactional.get(email.id)).toMatchObject({
+      status: 'scheduled',
+      scheduledAt: at.toISOString()
+    })
+    expect(await runOf(email.id)).toBe(run)
   })
 
   it('refuses past times and emails that are no longer scheduled', async () => {
@@ -110,6 +187,15 @@ describe('contacts.topics', () => {
     ])
     expect(await org.services.topics.isSubscribed(reader.id, news.id)).toBe(false)
     expect(await org.services.topics.isSubscribed(reader.id, offers.id)).toBe(true)
+
+    await org.services.contactApi.updateTopics(
+      'reader@example.test',
+      { topics: [{ id: news.id, subscribed: true }] },
+      org.actor
+    )
+    await org.services.topicApi.update(news.id, { defaultSubscribed: false }, org.actor)
+
+    expect(await org.services.topics.isSubscribed(reader.id, news.id)).toBe(true)
     await expect(
       org.services.contactApi.updateTopics(
         'reader@example.test',

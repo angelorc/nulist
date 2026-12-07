@@ -1,4 +1,4 @@
-import { FatalError, RetryableError, getStepMetadata } from 'workflow'
+import { FatalError, RetryableError, getStepMetadata, getWorkflowMetadata } from 'workflow'
 import { DomainError, ProviderError } from '../../lib/core/errors'
 import type { DeliveryPlan, DeliveryResult } from '../../lib/transactional/TransactionalService'
 import { useJobServices } from '../../utils/services'
@@ -45,7 +45,7 @@ export async function deliverTransactionalStep(
   try {
     return await (
       await useJobServices(organizationId, 'message', messageId)
-    ).transactional.deliver(messageId)
+    ).transactional.deliver(messageId, getWorkflowMetadata().workflowRunId)
   } catch (cause) {
     if (cause instanceof ProviderError && cause.retryable) {
       const { attempt } = getStepMetadata()

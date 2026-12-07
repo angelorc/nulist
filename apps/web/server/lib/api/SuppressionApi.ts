@@ -8,8 +8,7 @@ import type {
 import type { SuppressionReason } from '../../../shared/types/domain'
 import type { SuppressionService } from '../contacts/SuppressionService'
 import type { Actor } from '../core/actor'
-import { ConflictError, NotFoundError } from '../core/errors'
-import { mapLimit } from '../core/mapLimit'
+import { NotFoundError } from '../core/errors'
 import type { SuppressionAdmin } from '../events/SuppressionAdmin'
 import { V1Presenter } from './V1Presenter'
 
@@ -20,8 +19,6 @@ interface SuppressionRecord {
   source: string | null
   createdAt: Date
 }
-
-const BATCH_CONCURRENCY = 5
 
 export class SuppressionApi {
   constructor(
@@ -66,52 +63,14 @@ export class SuppressionApi {
   }
 
   async addMany(emails: readonly string[], actor: Actor): Promise<V1SuppressionBatchResult> {
-    const unique = [...new Set(emails)]
+    const { changed, skipped } = await this.admin.addMany(emails, actor)
 
-    const added = await mapLimit(unique, BATCH_CONCURRENCY, async (email) => {
-      try {
-        await this.admin.add(email, actor)
-
-        return email
-      } catch (error) {
-        if (error instanceof ConflictError) return null
-        throw error
-      }
-    })
-
-    return SuppressionApi.batch(unique, added, 'added')
+    return { object: 'suppression_batch', added: changed, removed: [], skipped }
   }
 
   async removeMany(emails: readonly string[], actor: Actor): Promise<V1SuppressionBatchResult> {
-    const unique = [...new Set(emails)]
+    const { changed, skipped } = await this.admin.removeMany(emails, actor)
 
-    const removed = await mapLimit(unique, BATCH_CONCURRENCY, async (email) => {
-      try {
-        await this.admin.remove(email, actor)
-
-        return email
-      } catch (error) {
-        if (error instanceof NotFoundError) return null
-        throw error
-      }
-    })
-
-    return SuppressionApi.batch(unique, removed, 'removed')
-  }
-
-  private static batch(
-    emails: readonly string[],
-    done: readonly (string | null)[],
-    outcome: 'added' | 'removed'
-  ): V1SuppressionBatchResult {
-    const changed = done.filter((email): email is string => email !== null)
-    const changedSet = new Set(changed)
-
-    return {
-      object: 'suppression_batch',
-      added: outcome === 'added' ? changed : [],
-      removed: outcome === 'removed' ? changed : [],
-      skipped: emails.filter((email) => !changedSet.has(email))
-    }
+    return { object: 'suppression_batch', added: [], removed: changed, skipped }
   }
 }

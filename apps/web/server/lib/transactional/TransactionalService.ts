@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNull, or } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { emailEvents, messages } from '../../db/schema'
 import type {
@@ -107,7 +107,6 @@ const DELIVERABLE: ReadonlySet<MessageStatus> = new Set<MessageStatus>([
 ])
 
 const DAY_MS = 86_400_000
-const EARLY_WAKE_TOLERANCE_MS = 60_000
 
 /**
  * Transactional email of one organization: one-to-one messages rendered from a
@@ -461,40 +460,49 @@ export class TransactionalService {
       )
     }
 
+    let runId: string
+
+    try {
+      runId = await this.jobs.sendTransactional(this.scope.organizationId, id)
+    } catch (cause) {
+      console.error('[transactional] could not start the rescheduled delivery', id, cause)
+      throw new DomainError(
+        'The email could not be rescheduled and keeps its previous time. Try again later.',
+        503,
+        'internal_error'
+      )
+    }
+
     const [row] = await this.db
       .update(messages)
-      .set({ scheduledAt })
+      .set({ scheduledAt, runId })
       .where(
         and(
           this.messageById(id),
           eq(messages.kind, 'transactional'),
-          eq(messages.status, 'scheduled')
+          eq(messages.status, 'scheduled'),
+          current.runId === null ? isNull(messages.runId) : eq(messages.runId, current.runId)
         )
       )
       .returning()
 
     if (!row) {
+      await this.cancelRun(runId)
       const latest = await this.findOrFail(id)
+
+      if (latest.status === 'scheduled') {
+        throw new ConflictError(
+          'The email was rescheduled by another request; read it and try again.',
+          'concurrent_update'
+        )
+      }
+
       throw new InvalidStateError(
         `Only scheduled emails can be rescheduled; this email is ${latest.status}.`
       )
     }
 
-    if (current.runId) {
-      try {
-        await this.jobs.cancel(current.runId)
-      } catch (cause) {
-        console.warn('[transactional] could not cancel workflow run', current.runId, cause)
-      }
-    }
-
-    const runId = await this.jobs.sendTransactional(this.scope.organizationId, id)
-
-    const [updated] = await this.db
-      .update(messages)
-      .set({ runId })
-      .where(this.messageById(id))
-      .returning()
+    await this.cancelRun(current.runId)
 
     await this.audit.log(actor, {
       action: 'email.rescheduled',
@@ -509,7 +517,17 @@ export class TransactionalService {
       }
     })
 
-    return TransactionalPresenter.email(updated ?? row)
+    return TransactionalPresenter.email(row)
+  }
+
+  private async cancelRun(runId: string | null): Promise<void> {
+    if (!runId) return
+
+    try {
+      await this.jobs.cancel(runId)
+    } catch (cause) {
+      console.warn('[transactional] could not cancel workflow run', runId, cause)
+    }
   }
 
   /** Dashboard data. API traffic is added by the endpoint (ApiLogService). */
@@ -545,25 +563,21 @@ export class TransactionalService {
   }
 
   /** Hands the stored content to the provider. Retryable provider errors propagate (ProviderError). */
-  async deliver(messageId: string): Promise<DeliveryResult> {
+  async deliver(messageId: string, runId?: string): Promise<DeliveryResult> {
     let row = await this.findOrFail(messageId)
-
-    if (
-      row.status === 'scheduled' &&
-      row.scheduledAt &&
-      row.scheduledAt.getTime() > Date.now() + EARLY_WAKE_TOLERANCE_MS
-    )
-      return this.result(row, true)
+    const ownedByRun = runId ? or(isNull(messages.runId), eq(messages.runId, runId)) : undefined
 
     if (row.status === 'scheduled') {
       const [released] = await this.db
         .update(messages)
         .set({ status: 'queued' })
-        .where(and(this.messageById(messageId), eq(messages.status, 'scheduled')))
+        .where(and(this.messageById(messageId), eq(messages.status, 'scheduled'), ownedByRun))
         .returning()
 
       row = released ?? (await this.findOrFail(messageId))
     }
+
+    if (runId && row.runId && row.runId !== runId) return this.result(row, true)
 
     if (!['queued', 'sending'].includes(row.status)) return this.result(row, true)
 

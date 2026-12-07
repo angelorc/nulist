@@ -229,13 +229,13 @@ export class TopicService {
       const preference = current.get(topicId)
 
       if (!preference) throw new NotFoundError('Topic', topicId)
-
-      if (preference.subscribed === subscribed) continue
-      changes[preference.topic.name] = { from: preference.subscribed, to: subscribed }
       rows.push({ contactId, topicId, subscribed })
+
+      if (preference.subscribed !== subscribed)
+        changes[preference.topic.name] = { from: preference.subscribed, to: subscribed }
     }
 
-    if (!rows.length) return [...current.values()]
+    const changed = Object.keys(changes).length
 
     await this.db.transaction(async (tx) => {
       await tx
@@ -246,13 +246,15 @@ export class TopicService {
           set: { subscribed: sql`excluded.subscribed`, updatedAt: new Date() }
         })
 
+      if (!changed) return
+
       await this.audit.log(
         actor,
         {
           action: 'contact.topics_updated',
           entityType: 'contact',
           entityId: contactId,
-          summary: `Updated ${rows.length} topic preference${rows.length === 1 ? '' : 's'}`,
+          summary: `Updated ${changed} topic preference${changed === 1 ? '' : 's'}`,
           changes
         },
         tx
