@@ -127,3 +127,15 @@ export interface ListBroadcastsOptions extends PageParams {
   q?: string
   status?: BroadcastListFilter
 }
+
+export interface ClickedLink {
+  object: 'clicked_link'
+  url: string
+  clicks: number
+  uniqueClicks: number
+}
+
+export interface ClickedLinks {
+  object: 'list'
+  data: ClickedLink[]
+}

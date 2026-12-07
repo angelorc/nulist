@@ -78,6 +78,13 @@
       "when": 1794933420333,
       "tag": "0010_segment_memberships",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796668612398,
+      "tag": "0011_apikey_full_scope_v1_resources",
+      "breakpoints": true
     }
   ]
 }

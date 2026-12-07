@@ -10,9 +10,16 @@ import type * as Sdk from '@nulist/sdk'
 import type { z } from 'zod'
 import type { BroadcastApi } from '../../server/lib/api/BroadcastApi'
 import type { ContactApi } from '../../server/lib/api/ContactApi'
+import type { EmailMetricsApi } from '../../server/lib/api/EmailMetricsApi'
+import type { ImportApi } from '../../server/lib/api/ImportApi'
 import type { ListApi } from '../../server/lib/api/ListApi'
+import type { LogApi } from '../../server/lib/api/LogApi'
 import type { SegmentApi } from '../../server/lib/api/SegmentApi'
+import type { SuppressionApi } from '../../server/lib/api/SuppressionApi'
 import type { TemplateApi } from '../../server/lib/api/TemplateApi'
+import type { TopicApi } from '../../server/lib/api/TopicApi'
+import type { UsageApi } from '../../server/lib/api/UsageApi'
+import type { WebhookApi } from '../../server/lib/api/WebhookApi'
 import type { TransactionalService } from '../../server/lib/transactional/TransactionalService'
 import type {
   TransactionalBatchResult,
@@ -24,17 +31,32 @@ import type {
   v1BroadcastSendSchema,
   v1BroadcastUpdateSchema,
   v1ContactListQuerySchema,
+  v1ContactTopicsUpdateSchema,
   v1ContactUpdateSchema,
   v1ContactUpsertSchema,
   v1EmailListQuerySchema,
+  v1EmailMetricsQuerySchema,
+  v1EmailUpdateSchema,
+  v1ImportCreateSchema,
   v1ListCreateSchema,
   v1ListUpdateSchema,
+  v1LogListQuerySchema,
   v1PageQuerySchema,
   v1SegmentContactsQuerySchema,
+  v1SegmentCreateSchema,
+  v1SegmentUpdateSchema,
+  v1SuppressionBatchSchema,
+  v1SuppressionCreateSchema,
+  v1SuppressionListQuerySchema,
   v1TemplateCreateSchema,
   v1TemplateListQuerySchema,
   v1TemplateUpdateSchema,
-  v1UnsubscribeSchema
+  v1TopicCreateSchema,
+  v1TopicUpdateSchema,
+  v1UnsubscribeSchema,
+  v1WebhookCreateSchema,
+  v1WebhookDeliveryListQuerySchema,
+  v1WebhookUpdateSchema
 } from '../../shared/schemas/v1'
 
 /** `true` when `Actual` is assignable to `Expected` (unions are not distributed). */
@@ -70,7 +92,11 @@ export type EmailsContract = AllHold<
     Answers<Resolved<TransactionalService['sendBatch']>['batch'], Sdk.EmailBatch>,
     Answers<Resolved<TransactionalService['get']>, Sdk.EmailDetail>,
     Answers<Resolved<TransactionalService['list']>, Sdk.Page<Sdk.Email>>,
-    Answers<Resolved<TransactionalService['cancel']>, Sdk.Email>
+    Answers<Resolved<TransactionalService['cancel']>, Sdk.Email>,
+    Accepts<typeof v1EmailUpdateSchema, Sdk.UpdateEmailOptions>,
+    Answers<Resolved<TransactionalService['reschedule']>, Sdk.Email>,
+    Accepts<typeof v1EmailMetricsQuerySchema, Sdk.EmailMetricsOptions>,
+    Answers<Resolved<EmailMetricsApi['get']>, Sdk.EmailMetrics>
   ]
 >
 
@@ -86,7 +112,15 @@ export type ContactsContract = AllHold<
     Answers<Resolved<ContactApi['list']>, Sdk.Page<Sdk.ContactSummary>>,
     Answers<Resolved<ContactApi['update']>, Sdk.Contact>,
     Answers<Resolved<ContactApi['delete']>, Sdk.DeletedResource<'contact'>>,
-    Answers<Resolved<ContactApi['unsubscribe']>, Sdk.Contact>
+    Answers<Resolved<ContactApi['unsubscribe']>, Sdk.Contact>,
+    Accepts<typeof v1ContactTopicsUpdateSchema, Sdk.UpdateContactTopicsOptions>,
+    Answers<Resolved<ContactApi['topics']>, Sdk.Page<Sdk.ContactTopic>>,
+    Answers<Resolved<ContactApi['updateTopics']>, Sdk.Page<Sdk.ContactTopic>>,
+    Accepts<typeof v1ImportCreateSchema, Sdk.CreateContactImportOptions>,
+    Accepts<typeof v1PageQuerySchema, Sdk.ListContactImportsOptions>,
+    Answers<Resolved<ImportApi['create']>, Sdk.ContactImportDetail>,
+    Answers<Resolved<ImportApi['get']>, Sdk.ContactImportDetail>,
+    Answers<Resolved<ImportApi['list']>, Sdk.Page<Sdk.ContactImport>>
   ]
 >
 
@@ -110,7 +144,12 @@ export type SegmentsContract = AllHold<
     Accepts<typeof v1SegmentContactsQuerySchema, Sdk.ListSegmentContactsOptions>,
     Answers<Resolved<SegmentApi['list']>, Sdk.Page<Sdk.Segment>>,
     Answers<Resolved<SegmentApi['get']>, Sdk.Segment>,
-    Answers<Resolved<SegmentApi['contacts']>, Sdk.Page<Sdk.SegmentContact>>
+    Answers<Resolved<SegmentApi['contacts']>, Sdk.Page<Sdk.SegmentContact>>,
+    Accepts<typeof v1SegmentCreateSchema, Sdk.CreateSegmentOptions>,
+    Accepts<typeof v1SegmentUpdateSchema, Sdk.UpdateSegmentOptions>,
+    Answers<Resolved<SegmentApi['create']>, Sdk.Segment>,
+    Answers<Resolved<SegmentApi['update']>, Sdk.Segment>,
+    Answers<Resolved<SegmentApi['delete']>, Sdk.DeletedResource<'segment'>>
   ]
 >
 
@@ -127,7 +166,9 @@ export type BroadcastsContract = AllHold<
     Answers<Resolved<BroadcastApi['update']>, Sdk.Broadcast>,
     Answers<Resolved<BroadcastApi['delete']>, Sdk.DeletedResource<'broadcast'>>,
     Answers<Resolved<BroadcastApi['send']>, Sdk.Broadcast>,
-    Answers<Resolved<BroadcastApi['cancel']>, Sdk.Broadcast>
+    Answers<Resolved<BroadcastApi['cancel']>, Sdk.Broadcast>,
+    Answers<Resolved<BroadcastApi['duplicate']>, Sdk.Broadcast>,
+    Answers<Resolved<BroadcastApi['clickedLinks']>, Sdk.ClickedLinks>
   ]
 >
 
@@ -141,6 +182,60 @@ export type TemplatesContract = AllHold<
     Answers<Resolved<TemplateApi['get']>, Sdk.Template>,
     Answers<Resolved<TemplateApi['create']>, Sdk.SavedTemplate>,
     Answers<Resolved<TemplateApi['update']>, Sdk.SavedTemplate>,
-    Answers<Resolved<TemplateApi['delete']>, Sdk.DeletedResource<'template'>>
+    Answers<Resolved<TemplateApi['delete']>, Sdk.DeletedResource<'template'>>,
+    Answers<Resolved<TemplateApi['duplicate']>, Sdk.Template>
+  ]
+>
+
+export type TopicsContract = AllHold<
+  [
+    Accepts<typeof v1PageQuerySchema, Sdk.ListTopicsOptions>,
+    Accepts<typeof v1TopicCreateSchema, Sdk.CreateTopicOptions>,
+    Accepts<typeof v1TopicUpdateSchema, Sdk.UpdateTopicOptions>,
+    Answers<Resolved<TopicApi['list']>, Sdk.Page<Sdk.Topic>>,
+    Answers<Resolved<TopicApi['get']>, Sdk.Topic>,
+    Answers<Resolved<TopicApi['create']>, Sdk.Topic>,
+    Answers<Resolved<TopicApi['update']>, Sdk.Topic>,
+    Answers<Resolved<TopicApi['delete']>, Sdk.DeletedResource<'topic'>>
+  ]
+>
+
+export type SuppressionsContract = AllHold<
+  [
+    Accepts<typeof v1SuppressionListQuerySchema, Sdk.ListSuppressionsOptions>,
+    Accepts<typeof v1SuppressionCreateSchema, { email: string }>,
+    Accepts<typeof v1SuppressionBatchSchema, Sdk.SuppressionBatchOptions>,
+    Answers<Resolved<SuppressionApi['list']>, Sdk.Page<Sdk.Suppression>>,
+    Answers<Resolved<SuppressionApi['get']>, Sdk.Suppression>,
+    Answers<Resolved<SuppressionApi['add']>, Sdk.Suppression>,
+    Answers<Resolved<SuppressionApi['remove']>, Sdk.DeletedResource<'suppression'>>,
+    Answers<Resolved<SuppressionApi['addMany']>, Sdk.SuppressionBatchResult>,
+    Answers<Resolved<SuppressionApi['removeMany']>, Sdk.SuppressionBatchResult>
+  ]
+>
+
+export type WebhooksContract = AllHold<
+  [
+    Accepts<typeof v1WebhookCreateSchema, Sdk.CreateWebhookOptions>,
+    Accepts<typeof v1WebhookUpdateSchema, Sdk.UpdateWebhookOptions>,
+    Accepts<typeof v1WebhookDeliveryListQuerySchema, Sdk.ListWebhookDeliveriesOptions>,
+    Answers<Resolved<WebhookApi['list']>, Sdk.Page<Sdk.Webhook>>,
+    Answers<Resolved<WebhookApi['get']>, Sdk.Webhook>,
+    Answers<Resolved<WebhookApi['create']>, Sdk.WebhookWithSecret>,
+    Answers<Resolved<WebhookApi['update']>, Sdk.Webhook>,
+    Answers<Resolved<WebhookApi['delete']>, Sdk.DeletedResource<'webhook'>>,
+    Answers<Resolved<WebhookApi['rotateSecret']>, Sdk.WebhookWithSecret>,
+    Answers<Resolved<WebhookApi['deliveries']>, Sdk.Page<Sdk.WebhookDelivery>>,
+    Answers<Resolved<WebhookApi['delivery']>, Sdk.WebhookDeliveryDetail>,
+    Answers<Resolved<WebhookApi['replay']>, Sdk.WebhookDelivery>
+  ]
+>
+
+export type AccountContract = AllHold<
+  [
+    Accepts<typeof v1LogListQuerySchema, Sdk.ListLogsOptions>,
+    Answers<Resolved<LogApi['list']>, Sdk.Page<Sdk.Log>>,
+    Answers<Resolved<LogApi['get']>, Sdk.LogDetail>,
+    Answers<Resolved<UsageApi['get']>, Sdk.UsageReport>
   ]
 >

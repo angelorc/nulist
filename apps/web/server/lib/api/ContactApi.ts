@@ -5,6 +5,8 @@ import type {
   V1Contact,
   V1ContactListQuery,
   V1ContactSummary,
+  V1ContactTopic,
+  V1ContactTopicsUpdateInput,
   V1ContactUpdateInput,
   V1ContactUpsertInput,
   V1ContactUpsertResult,
@@ -17,6 +19,7 @@ import type { Actor } from '../core/actor'
 import { DomainError, NotFoundError } from '../core/errors'
 import { toJsonObject } from '../core/json'
 import type { ContactService } from '../contacts/ContactService'
+import type { TopicPreference, TopicService } from '../lists/TopicService'
 import type { TenantScope } from '../core/TenantScope'
 import { V1Presenter } from './V1Presenter'
 
@@ -29,7 +32,8 @@ export class ContactApi {
   constructor(
     protected readonly scope: TenantScope,
     private readonly db: Database,
-    private readonly contacts: ContactService
+    private readonly contacts: ContactService,
+    private readonly topicService: TopicService
   ) {}
 
   static present(detail: ContactDetail): V1Contact {
@@ -167,5 +171,42 @@ export class ContactApi {
     await this.contacts.unsubscribe(id, listId ?? null, actor, 'api')
 
     return ContactApi.present(await this.contacts.get(id))
+  }
+
+  static topic(preference: TopicPreference): V1ContactTopic {
+    return {
+      id: preference.topic.id,
+      object: 'contact_topic',
+      name: preference.topic.name,
+      description: preference.topic.description,
+      subscribed: preference.subscribed
+    }
+  }
+
+  async topics(email: string): Promise<V1Page<V1ContactTopic>> {
+    const preferences = await this.topicService.preferencesFor(await this.idFor(email))
+
+    return ContactApi.topicPage(preferences)
+  }
+
+  async updateTopics(
+    email: string,
+    input: V1ContactTopicsUpdateInput,
+    actor: Actor
+  ): Promise<V1Page<V1ContactTopic>> {
+    const id = await this.idFor(email)
+
+    return ContactApi.topicPage(await this.topicService.setPreferences(id, input.topics, actor))
+  }
+
+  private static topicPage(preferences: readonly TopicPreference[]): V1Page<V1ContactTopic> {
+    return {
+      object: 'list',
+      data: preferences.map((preference) => ContactApi.topic(preference)),
+      page: 1,
+      pageSize: Math.max(preferences.length, 1),
+      total: preferences.length,
+      hasMore: false
+    }
   }
 }

@@ -215,6 +215,53 @@ export class TopicService {
       })
   }
 
+  async setPreferences(
+    contactId: string,
+    choices: readonly { id: string; subscribed: boolean }[],
+    actor: Actor
+  ): Promise<TopicPreference[]> {
+    const current = new Map((await this.preferencesFor(contactId)).map((p) => [p.topic.id, p]))
+    const wanted = new Map(choices.map((choice) => [choice.id, choice.subscribed]))
+    const changes: Record<string, { from: boolean; to: boolean }> = {}
+    const rows: { contactId: string; topicId: string; subscribed: boolean }[] = []
+
+    for (const [topicId, subscribed] of wanted) {
+      const preference = current.get(topicId)
+
+      if (!preference) throw new NotFoundError('Topic', topicId)
+
+      if (preference.subscribed === subscribed) continue
+      changes[preference.topic.name] = { from: preference.subscribed, to: subscribed }
+      rows.push({ contactId, topicId, subscribed })
+    }
+
+    if (!rows.length) return [...current.values()]
+
+    await this.db.transaction(async (tx) => {
+      await tx
+        .insert(contactTopics)
+        .values(rows)
+        .onConflictDoUpdate({
+          target: [contactTopics.contactId, contactTopics.topicId],
+          set: { subscribed: sql`excluded.subscribed`, updatedAt: new Date() }
+        })
+
+      await this.audit.log(
+        actor,
+        {
+          action: 'contact.topics_updated',
+          entityType: 'contact',
+          entityId: contactId,
+          summary: `Updated ${rows.length} topic preference${rows.length === 1 ? '' : 's'}`,
+          changes
+        },
+        tx
+      )
+    })
+
+    return this.preferencesFor(contactId)
+  }
+
   /** Whether the contact accepts email for this topic (respects defaults). */
   async isSubscribed(contactId: string, topicId: string): Promise<boolean> {
     const [row] = await this.db

@@ -122,3 +122,11 @@ export interface SegmentContact {
 export interface ListSegmentContactsOptions extends PageParams {
   q?: string
 }
+
+export interface CreateSegmentOptions {
+  name: string
+  description?: string | null
+  rules: SegmentRules
+}
+
+export type UpdateSegmentOptions = Partial<CreateSegmentOptions>

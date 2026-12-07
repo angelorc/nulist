@@ -6,6 +6,7 @@ import type {
   V1BroadcastListQuery,
   V1BroadcastSummary,
   V1BroadcastUpdateInput,
+  V1ClickedLinks,
   V1DeletedResource,
   V1Page
 } from '../../../shared/schemas/v1'
@@ -15,6 +16,7 @@ import type {
   BroadcastRow,
   BroadcastService
 } from '../broadcasts/BroadcastService'
+import type { AnalyticsService } from '../analytics/AnalyticsService'
 import type { Actor } from '../core/actor'
 import { V1Presenter } from './V1Presenter'
 
@@ -45,7 +47,10 @@ type BroadcastSummaryRow = Pick<
  * another organization's broadcast ids are not found.
  */
 export class BroadcastApi {
-  constructor(private readonly broadcasts: BroadcastService) {}
+  constructor(
+    private readonly broadcasts: BroadcastService,
+    private readonly analytics: AnalyticsService
+  ) {}
 
   static summary(row: BroadcastSummaryRow): V1BroadcastSummary {
     return {
@@ -116,5 +121,23 @@ export class BroadcastApi {
   /** Stops a scheduled, sending or paused broadcast; emails not handed to the provider are dropped. */
   async cancel(id: string, actor: Actor): Promise<V1Broadcast> {
     return BroadcastApi.present(await this.broadcasts.cancel(id, actor))
+  }
+
+  async duplicate(id: string, actor: Actor): Promise<V1Broadcast> {
+    return BroadcastApi.present(await this.broadcasts.duplicate(id, actor))
+  }
+
+  async clickedLinks(id: string): Promise<V1ClickedLinks> {
+    const report = await this.analytics.broadcastReport(id)
+
+    return {
+      object: 'list',
+      data: report.links.map((link) => ({
+        object: 'clicked_link',
+        url: link.url,
+        clicks: link.clicks,
+        uniqueClicks: link.uniqueClicks
+      }))
+    }
   }
 }

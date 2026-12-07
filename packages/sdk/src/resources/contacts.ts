@@ -12,10 +12,18 @@ import type {
   UpdateContactOptions,
   UpsertedContact
 } from '../types/contacts'
+import { ContactImports } from './contact-imports'
+import { ContactTopics } from './contact-topics'
 
 /** Contacts, addressed by email address. */
 export class Contacts {
-  constructor(private readonly transport: Transport) {}
+  readonly imports: ContactImports
+  readonly topics: ContactTopics
+
+  constructor(private readonly transport: Transport) {
+    this.imports = new ContactImports(transport)
+    this.topics = new ContactTopics(transport)
+  }
 
   /**
    * Creates the contact, or updates the one with this email (HTTP 200 instead of

@@ -3,9 +3,16 @@ import { AnalyticsService } from '../analytics/AnalyticsService'
 import { ApiLogService } from '../api/ApiLogService'
 import { BroadcastApi } from '../api/BroadcastApi'
 import { ContactApi } from '../api/ContactApi'
+import { EmailMetricsApi } from '../api/EmailMetricsApi'
+import { ImportApi } from '../api/ImportApi'
 import { ListApi } from '../api/ListApi'
+import { LogApi } from '../api/LogApi'
 import { SegmentApi } from '../api/SegmentApi'
+import { SuppressionApi } from '../api/SuppressionApi'
 import { TemplateApi } from '../api/TemplateApi'
+import { TopicApi } from '../api/TopicApi'
+import { UsageApi } from '../api/UsageApi'
+import { WebhookApi } from '../api/WebhookApi'
 import { AuditLogger } from '../audit/AuditLogger'
 import { BroadcastService } from '../broadcasts/BroadcastService'
 import { ContactService } from '../contacts/ContactService'
@@ -135,6 +142,13 @@ export class OrganizationContainer {
   private broadcastApiInstance?: BroadcastApi
   private segmentApiInstance?: SegmentApi
   private templateApiInstance?: TemplateApi
+  private topicApiInstance?: TopicApi
+  private suppressionApiInstance?: SuppressionApi
+  private webhookApiInstance?: WebhookApi
+  private importApiInstance?: ImportApi
+  private emailMetricsApiInstance?: EmailMetricsApi
+  private usageApiInstance?: UsageApi
+  private logApiInstance?: LogApi
   private publicSignupInstance?: PublicSignup
   private publicBrandInstance?: PublicBrandReader
   private webViewInstance?: WebViewRenderer
@@ -553,7 +567,12 @@ export class OrganizationContainer {
   }
 
   get contactApi(): ContactApi {
-    return (this.contactApiInstance ??= new ContactApi(this.scope, this.db, this.contacts))
+    return (this.contactApiInstance ??= new ContactApi(
+      this.scope,
+      this.db,
+      this.contacts,
+      this.topics
+    ))
   }
 
   /** REST API v1 lists resource. */
@@ -563,7 +582,7 @@ export class OrganizationContainer {
 
   /** REST API v1 broadcasts resource. */
   get broadcastApi(): BroadcastApi {
-    return (this.broadcastApiInstance ??= new BroadcastApi(this.broadcasts))
+    return (this.broadcastApiInstance ??= new BroadcastApi(this.broadcasts, this.analytics))
   }
 
   get segmentApi(): SegmentApi {
@@ -573,6 +592,37 @@ export class OrganizationContainer {
   /** REST API v1 templates resource. */
   get templateApi(): TemplateApi {
     return (this.templateApiInstance ??= new TemplateApi(this.templates))
+  }
+
+  get topicApi(): TopicApi {
+    return (this.topicApiInstance ??= new TopicApi(this.topics))
+  }
+
+  get suppressionApi(): SuppressionApi {
+    return (this.suppressionApiInstance ??= new SuppressionApi(
+      this.suppressionAdmin,
+      this.suppressions
+    ))
+  }
+
+  get webhookApi(): WebhookApi {
+    return (this.webhookApiInstance ??= new WebhookApi(this.webhookAdmin, this.webhookService))
+  }
+
+  get importApi(): ImportApi {
+    return (this.importApiInstance ??= new ImportApi(this.imports))
+  }
+
+  get emailMetricsApi(): EmailMetricsApi {
+    return (this.emailMetricsApiInstance ??= new EmailMetricsApi(this.analytics))
+  }
+
+  get usageApi(): UsageApi {
+    return (this.usageApiInstance ??= new UsageApi(this.limits))
+  }
+
+  get logApi(): LogApi {
+    return (this.logApiInstance ??= new LogApi(this.logs))
   }
 
   /** Members of this organization (role changes and removals go through Better Auth). */

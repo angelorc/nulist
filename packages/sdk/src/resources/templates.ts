@@ -68,4 +68,12 @@ export class Templates {
       options
     )
   }
+
+  duplicate(idOrSlug: string, options: RequestOptions = {}): Promise<NulistResponse<Template>> {
+    return this.transport.post<Template>(
+      RequestPath.of('/templates/{id}/duplicate', { id: idOrSlug }),
+      undefined,
+      options
+    )
+  }
 }

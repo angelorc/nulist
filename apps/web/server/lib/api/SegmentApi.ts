@@ -1,10 +1,14 @@
 import type {
+  V1DeletedResource,
   V1Page,
   V1PageQuery,
   V1Segment,
   V1SegmentContact,
-  V1SegmentContactsQuery
+  V1SegmentContactsQuery,
+  V1SegmentCreateInput,
+  V1SegmentUpdateInput
 } from '../../../shared/schemas/v1'
+import type { Actor } from '../core/actor'
 import type { SegmentContact, SegmentService, SegmentWithCount } from '../segments/SegmentService'
 import { V1Presenter } from './V1Presenter'
 
@@ -53,5 +57,23 @@ export class SegmentApi {
     const page = await this.segments.contacts(id, query)
 
     return V1Presenter.page(page, (contact) => SegmentApi.contact(contact))
+  }
+
+  async create(input: V1SegmentCreateInput, actor: Actor): Promise<V1Segment> {
+    const row = await this.segments.create(input, actor)
+
+    return this.get(row.id)
+  }
+
+  async update(id: string, input: V1SegmentUpdateInput, actor: Actor): Promise<V1Segment> {
+    if (Object.keys(input).length) await this.segments.update(id, input, actor)
+
+    return this.get(id)
+  }
+
+  async delete(id: string, actor: Actor): Promise<V1DeletedResource<'segment'>> {
+    await this.segments.delete(id, actor)
+
+    return { id, object: 'segment', deleted: true }
   }
 }

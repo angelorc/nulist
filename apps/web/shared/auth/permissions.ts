@@ -210,12 +210,16 @@ export const API_KEY_SCOPES = {
   full: {
     contact: ['create', 'read', 'update', 'delete', 'import', 'export'],
     list: ['create', 'read', 'update', 'delete'],
-    segment: ['read'],
-    topic: ['read'],
+    segment: ['create', 'read', 'update', 'delete'],
+    topic: ['create', 'read', 'update', 'delete'],
     template: ['create', 'read', 'update', 'delete'],
     broadcast: ['create', 'read', 'update', 'delete', 'send'],
     transactional: ['read', 'send'],
-    suppression: ['read']
+    suppression: ['create', 'read', 'delete'],
+    webhook: ['create', 'read', 'update', 'delete'],
+    analytics: ['read'],
+    log: ['read'],
+    settings: ['read']
   },
   sending: { transactional: ['read', 'send'] }
 } as const satisfies Record<ApiKeyScope, PermissionRequest>

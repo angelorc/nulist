@@ -10,6 +10,7 @@ import type {
   TransactionalSendInput,
   TransactionalSendResult
 } from '../../../shared/schemas/transactional'
+import { MAX_SCHEDULE_DAYS } from '../../../shared/schemas/transactional'
 import type { V1EmailListQuery, V1Page } from '../../../shared/schemas/v1'
 import type { MessageStatus } from '../../../shared/types/domain'
 import type { ApiKeyIdentity } from '../api/ApiKeyVerifier'
@@ -17,7 +18,13 @@ import { V1Presenter } from '../api/V1Presenter'
 import type { AuditLogger } from '../audit/AuditLogger'
 import type { ContactService } from '../contacts/ContactService'
 import type { Actor } from '../core/actor'
-import { ConflictError, DomainError, InvalidStateError, NotFoundError } from '../core/errors'
+import {
+  ConflictError,
+  DomainError,
+  InvalidStateError,
+  NotFoundError,
+  ValidationError
+} from '../core/errors'
 import type { JobLauncher } from '../core/jobs'
 import type { MessageSender } from '../email/MessageSender'
 import type { LimitService } from '../limits/LimitService'
@@ -100,6 +107,7 @@ const DELIVERABLE: ReadonlySet<MessageStatus> = new Set<MessageStatus>([
 ])
 
 const DAY_MS = 86_400_000
+const EARLY_WAKE_TOLERANCE_MS = 60_000
 
 /**
  * Transactional email of one organization: one-to-one messages rendered from a
@@ -434,6 +442,76 @@ export class TransactionalService {
     return TransactionalPresenter.email(row)
   }
 
+  async reschedule(
+    id: string,
+    scheduledAt: Date,
+    actor: Actor,
+    now = Date.now()
+  ): Promise<TransactionalEmail> {
+    if (scheduledAt.getTime() <= now) throw new ValidationError('scheduledAt must be in the future')
+
+    if (scheduledAt.getTime() > now + MAX_SCHEDULE_DAYS * DAY_MS)
+      throw new ValidationError(`Emails can be scheduled at most ${MAX_SCHEDULE_DAYS} days ahead`)
+
+    const current = await this.findOrFail(id)
+
+    if (current.status !== 'scheduled') {
+      throw new InvalidStateError(
+        `Only scheduled emails can be rescheduled; this email is ${current.status}.`
+      )
+    }
+
+    const [row] = await this.db
+      .update(messages)
+      .set({ scheduledAt })
+      .where(
+        and(
+          this.messageById(id),
+          eq(messages.kind, 'transactional'),
+          eq(messages.status, 'scheduled')
+        )
+      )
+      .returning()
+
+    if (!row) {
+      const latest = await this.findOrFail(id)
+      throw new InvalidStateError(
+        `Only scheduled emails can be rescheduled; this email is ${latest.status}.`
+      )
+    }
+
+    if (current.runId) {
+      try {
+        await this.jobs.cancel(current.runId)
+      } catch (cause) {
+        console.warn('[transactional] could not cancel workflow run', current.runId, cause)
+      }
+    }
+
+    const runId = await this.jobs.sendTransactional(this.scope.organizationId, id)
+
+    const [updated] = await this.db
+      .update(messages)
+      .set({ runId })
+      .where(this.messageById(id))
+      .returning()
+
+    await this.audit.log(actor, {
+      action: 'email.rescheduled',
+      entityType: 'email',
+      entityId: id,
+      summary: `Rescheduled the email to ${row.toEmail}`,
+      changes: {
+        scheduledAt: {
+          from: current.scheduledAt?.toISOString() ?? null,
+          to: scheduledAt.toISOString()
+        }
+      }
+    })
+
+    return TransactionalPresenter.email(updated ?? row)
+  }
+
   /** Dashboard data. API traffic is added by the endpoint (ApiLogService). */
   async overview(now = new Date()): Promise<Omit<TransactionalOverview, 'api'>> {
     const t = now.getTime()
@@ -469,6 +547,13 @@ export class TransactionalService {
   /** Hands the stored content to the provider. Retryable provider errors propagate (ProviderError). */
   async deliver(messageId: string): Promise<DeliveryResult> {
     let row = await this.findOrFail(messageId)
+
+    if (
+      row.status === 'scheduled' &&
+      row.scheduledAt &&
+      row.scheduledAt.getTime() > Date.now() + EARLY_WAKE_TOLERANCE_MS
+    )
+      return this.result(row, true)
 
     if (row.status === 'scheduled') {
       const [released] = await this.db

@@ -39,7 +39,8 @@ export const CLIENT_ERROR_NAMES = [
   /** The caller's `signal` aborted the request (including `AbortSignal.timeout`). */
   'request_aborted',
   /** No response, or a response that is not the API's JSON (proxy page, HTML error…). */
-  'application_error'
+  'application_error',
+  'invalid_webhook_signature'
 ] as const
 
 export type ApiErrorName = (typeof API_ERROR_NAMES)[number]
