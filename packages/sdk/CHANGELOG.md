@@ -1,5 +1,13 @@
 # @nulist/sdk
 
+## 0.6.0
+
+### Minor Changes
+
+- [#38](https://github.com/angelorc/nulist/pull/38) [`7e7c5d9`](https://github.com/angelorc/nulist/commit/7e7c5d92dc5c1f70513e92873da226ea8c1095c5) Thanks [@angelorc](https://github.com/angelorc)! - Contacts can leave a list without being unsubscribed from it: `DELETE /api/v1/contacts/{email}/lists/{listId}` and `contacts.removeFromList(email, listId)` in the SDK delete the membership, keep the contact and its other lists, and let a later `contacts.create` with that list subscribe it again. The contact page gains a "Remove from list" action next to "Unsubscribe", and every removal is recorded in the audit log. A list the contact unsubscribed from stays unsubscribed.
+
+- [#38](https://github.com/angelorc/nulist/pull/38) [`7e7c5d9`](https://github.com/angelorc/nulist/commit/7e7c5d92dc5c1f70513e92873da226ea8c1095c5) Thanks [@angelorc](https://github.com/angelorc)! - The REST API and the SDK gain new resources: `topics` (create, get, list, update, remove), `suppressions` (add, get, list, remove, `batch.add`, `batch.remove`), `webhooks` (create, get, list, update, remove, `rotateSigningSecret`, `deliveries.list`, `deliveries.get`, `deliveries.replay`, and `verify` to check a delivery's Standard Webhooks signature without dependencies), `usage.get` and `logs` (list, get). Existing resources gain `segments.create`, `segments.update`, `segments.remove`, `contacts.topics.list`, `contacts.topics.update`, `contacts.imports` (create from CSV text, get, list), `emails.update` to reschedule a scheduled email, `emails.metrics`, `broadcasts.duplicate`, `broadcasts.clickedLinks` and `templates.duplicate`. Full-access API keys now cover these endpoints, and existing full-access keys are upgraded by a migration.
+
 ## 0.5.0
 
 ### Minor Changes
