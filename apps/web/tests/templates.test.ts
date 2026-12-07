@@ -243,6 +243,10 @@ describe('visual templates', () => {
               ]
             }
           ]
+        }),
+        createButtonBlock({
+          text: 'Profile',
+          url: 'https://example.com/?name={{ contact.first_name | default: "friend" }}'
         })
       ])
     )
@@ -252,7 +256,8 @@ describe('visual templates', () => {
 
     expect(saved.html).toContain('&quot;friend&quot;')
     expect(preview.issues).toEqual([])
-    expect(preview.html).toContain('Alex')
+    expect(preview.html).toContain('>Alex<')
+    expect(preview.html).toContain('href="https://example.com/?name=Alex"')
   })
 
   it('load the Geist web font only in emails that use it, with a fallback for other clients', async () => {
