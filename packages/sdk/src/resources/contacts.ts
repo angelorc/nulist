@@ -97,4 +97,15 @@ export class Contacts {
       options
     )
   }
+
+  removeFromList(
+    email: string,
+    listId: string,
+    options: RequestOptions = {}
+  ): Promise<NulistResponse<Contact>> {
+    return this.transport.delete<Contact>(
+      RequestPath.of('/contacts/{email}/lists/{listId}', { email, listId }),
+      options
+    )
+  }
 }

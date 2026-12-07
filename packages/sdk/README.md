@@ -61,15 +61,15 @@ Every method also takes per-call `RequestOptions`: extra `headers` and an abort 
 
 ## Resources
 
-| Resource            | Methods                                                       |
-| ------------------- | ------------------------------------------------------------- |
-| `nulist.emails`     | `send`, `get`, `list`, `cancel`                               |
-| `nulist.batch`      | `send` — up to 100 emails in one request, all or nothing      |
-| `nulist.contacts`   | `create`, `get`, `list`, `update`, `remove`, `unsubscribe`    |
-| `nulist.lists`      | `create`, `get`, `list`, `update`, `remove`                   |
-| `nulist.segments`   | `get`, `list`, `listContacts`                                 |
-| `nulist.broadcasts` | `create`, `get`, `list`, `update`, `remove`, `send`, `cancel` |
-| `nulist.templates`  | `create`, `get`, `list`, `update`, `remove`                   |
+| Resource            | Methods                                                                      |
+| ------------------- | ---------------------------------------------------------------------------- |
+| `nulist.emails`     | `send`, `get`, `list`, `cancel`                                              |
+| `nulist.batch`      | `send` — up to 100 emails in one request, all or nothing                     |
+| `nulist.contacts`   | `create`, `get`, `list`, `update`, `remove`, `unsubscribe`, `removeFromList` |
+| `nulist.lists`      | `create`, `get`, `list`, `update`, `remove`                                  |
+| `nulist.segments`   | `get`, `list`, `listContacts`                                                |
+| `nulist.broadcasts` | `create`, `get`, `list`, `update`, `remove`, `send`, `cancel`                |
+| `nulist.templates`  | `create`, `get`, `list`, `update`, `remove`                                  |
 
 Contacts are addressed by email, templates by id or slug. List calls accept `page` and
 `pageSize` (1–100) and return `{ data, page, pageSize, total, hasMore }`.

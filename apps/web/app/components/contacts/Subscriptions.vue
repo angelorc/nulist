@@ -10,7 +10,7 @@ const props = defineProps<{
   email: string
   contactStatus: ContactStatus
   subscriptions: ContactSubscription[]
-  /** `contact:update`: subscribe, confirm, resend and unsubscribe actions. */
+  /** `contact:update`: subscribe, confirm, resend, remove and unsubscribe actions. */
   canEdit?: boolean
 }>()
 
@@ -49,6 +49,22 @@ async function onUnsubscribe(sub: ContactSubscription) {
   })
 
   if (ok && (await unsubscribe(sub.listId)) !== undefined) emit('changed')
+}
+
+const { run: removeFromList } = useApiAction(
+  (listId: string) =>
+    $fetch<{ removed: boolean }>(`${listsUrl.value}/${listId}`, { method: 'DELETE' }),
+  { success: 'Removed from list' }
+)
+
+async function onRemove(sub: ContactSubscription) {
+  const ok = await confirm({
+    title: `Remove from "${sub.listName}"?`,
+    description: `${props.email} leaves this list without being unsubscribed, so they can be added back later. Other lists are not affected.`,
+    confirmLabel: 'Remove from list'
+  })
+
+  if (ok && (await removeFromList(sub.listId)) !== undefined) emit('changed')
 }
 
 async function onResubscribe(sub: ContactSubscription) {
@@ -97,7 +113,10 @@ function rowActions(sub: ContactSubscription): DropdownMenuItem[][] {
 
   return [
     ...(pending.length ? [pending] : []),
-    [{ label: 'Unsubscribe', icon: 'i-lucide-mail-x', onSelect: () => onUnsubscribe(sub) }]
+    [
+      { label: 'Remove from list', icon: 'i-lucide-list-minus', onSelect: () => onRemove(sub) },
+      { label: 'Unsubscribe', icon: 'i-lucide-mail-x', onSelect: () => onUnsubscribe(sub) }
+    ]
   ]
 }
 

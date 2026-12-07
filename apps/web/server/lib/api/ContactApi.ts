@@ -209,4 +209,13 @@ export class ContactApi {
       hasMore: false
     }
   }
+
+  async removeFromList(email: string, listId: string, actor: Actor): Promise<V1Contact> {
+    const id = await this.idFor(email)
+
+    await this.assertListsExist([listId])
+    await this.contacts.removeFromList(id, listId, actor)
+
+    return ContactApi.present(await this.contacts.get(id))
+  }
 }

@@ -120,7 +120,8 @@ export type ContactsContract = AllHold<
     Accepts<typeof v1PageQuerySchema, Sdk.ListContactImportsOptions>,
     Answers<Resolved<ImportApi['create']>, Sdk.ContactImportDetail>,
     Answers<Resolved<ImportApi['get']>, Sdk.ContactImportDetail>,
-    Answers<Resolved<ImportApi['list']>, Sdk.Page<Sdk.ContactImport>>
+    Answers<Resolved<ImportApi['list']>, Sdk.Page<Sdk.ContactImport>>,
+    Answers<Resolved<ContactApi['removeFromList']>, Sdk.Contact>
   ]
 >
 

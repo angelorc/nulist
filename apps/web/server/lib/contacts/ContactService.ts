@@ -1,4 +1,4 @@
-import { and, count, eq, inArray, sql } from 'drizzle-orm'
+import { and, count, eq, inArray, ne, sql } from 'drizzle-orm'
 import type { Database, Executor } from '../../db/client'
 import {
   contacts,
@@ -799,6 +799,40 @@ export class ContactService {
       listId,
       listName: list?.name ?? null,
       source
+    })
+  }
+
+  async removeFromList(contactId: string, listId: string, actor: Actor): Promise<boolean> {
+    const contact = await this.findOrFail(contactId)
+    const list = await this.findListOrFail(listId)
+
+    return this.db.transaction(async (tx) => {
+      const [removed] = await tx
+        .delete(listSubscriptions)
+        .where(
+          and(
+            eq(listSubscriptions.contactId, contactId),
+            eq(listSubscriptions.listId, list.id),
+            ne(listSubscriptions.status, 'unsubscribed')
+          )
+        )
+        .returning({ status: listSubscriptions.status })
+
+      if (!removed) return false
+
+      await this.audit.log(
+        actor,
+        {
+          action: 'contact.removed_from_list',
+          entityType: 'contact',
+          entityId: contactId,
+          summary: `Removed ${contact.email} from "${list.name}"`,
+          changes: { listId: list.id, status: removed.status }
+        },
+        tx
+      )
+
+      return true
     })
   }
 
