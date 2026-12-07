@@ -36,19 +36,25 @@ const RESOURCES: IsolatedResource[] = [
   {
     name: 'contacts',
     create: async (owner) => (await owner.contact({ email: 'shared@example.test' })).id,
-    read: async (org, id) => void (await org.services.contacts.get(id)),
+    read: async (org, id) => {
+      await org.services.contacts.get(id)
+    },
     remove: (org, id) => org.services.contacts.delete(id, org.actor)
   },
   {
     name: 'lists',
     create: async (owner) => (await owner.list('Customers')).id,
-    read: async (org, id) => void (await org.services.lists.get(id)),
+    read: async (org, id) => {
+      await org.services.lists.get(id)
+    },
     remove: (org, id) => org.services.lists.delete(id, org.actor)
   },
   {
     name: 'templates',
     create: async (owner) => (await owner.newsletterTemplate()).id,
-    read: async (org, id) => void (await org.services.templates.get(id)),
+    read: async (org, id) => {
+      await org.services.templates.get(id)
+    },
     remove: (org, id) => org.services.templates.delete(id, org.actor)
   },
   {
@@ -60,13 +66,17 @@ const RESOURCES: IsolatedResource[] = [
           owner.actor
         )
       ).id,
-    read: async (org, id) => void (await org.services.broadcasts.get(id)),
+    read: async (org, id) => {
+      await org.services.broadcasts.get(id)
+    },
     remove: (org, id) => org.services.broadcasts.delete(id, org.actor)
   },
   {
     name: 'segments',
     create: (owner) => createSegment(owner, 'Everyone'),
-    read: async (org, id) => void (await org.services.segments.get(id)),
+    read: async (org, id) => {
+      await org.services.segments.get(id)
+    },
     remove: (org, id) => org.services.segments.delete(id, org.actor)
   },
   {
@@ -76,8 +86,9 @@ const RESOURCES: IsolatedResource[] = [
     read: async (org, email) => {
       if (!(await org.services.suppressions.find(email))) throw new NotFoundError('Suppression')
     },
-    remove: async (org, email) =>
-      void (await org.services.suppressionAdmin.remove(email, org.actor))
+    remove: async (org, email) => {
+      await org.services.suppressionAdmin.remove(email, org.actor)
+    }
   }
 ]
 

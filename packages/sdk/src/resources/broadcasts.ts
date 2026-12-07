@@ -4,6 +4,7 @@ import type { NulistResponse } from '../core/response'
 import type { Transport } from '../core/transport'
 import type {
   Broadcast,
+  ClickedLinks,
   BroadcastDetail,
   BroadcastListItem,
   CreateBroadcastOptions,
@@ -92,6 +93,21 @@ export class Broadcasts {
     return this.transport.post<Broadcast>(
       RequestPath.of('/broadcasts/{id}/cancel', { id }),
       undefined,
+      options
+    )
+  }
+
+  duplicate(id: string, options: RequestOptions = {}): Promise<NulistResponse<Broadcast>> {
+    return this.transport.post<Broadcast>(
+      RequestPath.of('/broadcasts/{id}/duplicate', { id }),
+      undefined,
+      options
+    )
+  }
+
+  clickedLinks(id: string, options: RequestOptions = {}): Promise<NulistResponse<ClickedLinks>> {
+    return this.transport.get<ClickedLinks>(
+      RequestPath.of('/broadcasts/{id}/links', { id }),
       options
     )
   }

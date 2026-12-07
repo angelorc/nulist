@@ -91,4 +91,10 @@ export class TemplateApi {
 
     return { id, object: 'template', deleted: true }
   }
+
+  async duplicate(ref: string, actor: Actor): Promise<V1Template> {
+    const { id } = await this.templates.findByRef(ref)
+
+    return TemplateApi.present(await this.templates.duplicate(id, actor))
+  }
 }

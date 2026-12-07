@@ -1,1 +1,1 @@
-export default defineApiMethodFallback(['GET'])
+export default defineApiMethodFallback(['GET', 'POST'])

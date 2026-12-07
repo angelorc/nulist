@@ -7,8 +7,11 @@ import type {
   Email,
   EmailBatch,
   EmailDetail,
+  EmailMetrics,
+  EmailMetricsOptions,
   ListEmailsOptions,
-  SendEmailOptions
+  SendEmailOptions,
+  UpdateEmailOptions
 } from '../types/emails'
 
 /** `/emails/batch`: up to 100 emails, validated as a whole before anything is queued. */
@@ -82,5 +85,27 @@ export class Emails {
       undefined,
       options
     )
+  }
+
+  update(
+    id: string,
+    payload: UpdateEmailOptions,
+    options: RequestOptions = {}
+  ): Promise<NulistResponse<Email>> {
+    return this.transport.patch<Email, UpdateEmailOptions>(
+      RequestPath.of('/emails/{id}', { id }),
+      payload,
+      options
+    )
+  }
+
+  metrics(
+    params: EmailMetricsOptions = {},
+    options: RequestOptions = {}
+  ): Promise<NulistResponse<EmailMetrics>> {
+    return this.transport.get<EmailMetrics>(RequestPath.of('/emails/metrics'), {
+      ...options,
+      query: { range: params.range, from: params.from, to: params.to }
+    })
   }
 }

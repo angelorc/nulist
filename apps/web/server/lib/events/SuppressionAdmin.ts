@@ -34,6 +34,11 @@ export interface SuppressionRemoval {
   contact: { id: string; status: ContactStatus } | null
 }
 
+export interface SuppressionBatchOutcome {
+  changed: string[]
+  skipped: string[]
+}
+
 /**
  * Dashboard operations on the organization's suppression list: browsing with
  * the matching contact, manual additions and removals, all audited.
@@ -154,5 +159,74 @@ export class SuppressionAdmin {
       .where(and(this.scope.eq(contacts.organizationId), eq(contacts.email, normalized)))
 
     return { email: normalized, reason: existing.reason, contact: contact ?? null }
+  }
+
+  async addMany(emails: readonly string[], actor: Actor): Promise<SuppressionBatchOutcome> {
+    const wanted = [...new Set(emails.map((email) => SuppressionService.normalize(email)))]
+
+    return this.db.transaction(async (tx) => {
+      const rows = await this.suppressionList.addNew(
+        wanted,
+        'manual',
+        `Added by ${actor.label}`,
+        tx
+      )
+
+      await Promise.all(
+        rows.map((row) =>
+          this.audit.log(
+            actor,
+            {
+              action: 'suppression.created',
+              entityType: 'suppression',
+              entityId: row.id,
+              summary: `Suppressed ${row.email}`,
+              changes: { reason: { from: null, to: 'manual' } }
+            },
+            tx
+          )
+        )
+      )
+
+      return SuppressionAdmin.outcome(wanted, rows)
+    })
+  }
+
+  async removeMany(emails: readonly string[], actor: Actor): Promise<SuppressionBatchOutcome> {
+    const wanted = [...new Set(emails.map((email) => SuppressionService.normalize(email)))]
+
+    return this.db.transaction(async (tx) => {
+      const rows = await this.suppressionList.removeAll(wanted, tx)
+
+      await Promise.all(
+        rows.map((row) =>
+          this.audit.log(
+            actor,
+            {
+              action: 'suppression.deleted',
+              entityType: 'suppression',
+              entityId: row.id,
+              summary: `Removed ${row.email} from the suppression list (${row.reason.replace('_', ' ')})`,
+              changes: { reason: { from: row.reason, to: null } }
+            },
+            tx
+          )
+        )
+      )
+
+      return SuppressionAdmin.outcome(wanted, rows)
+    })
+  }
+
+  private static outcome(
+    wanted: readonly string[],
+    rows: readonly { email: string }[]
+  ): SuppressionBatchOutcome {
+    const changed = new Set(rows.map((row) => row.email))
+
+    return {
+      changed: wanted.filter((email) => changed.has(email)),
+      skipped: wanted.filter((email) => !changed.has(email))
+    }
   }
 }

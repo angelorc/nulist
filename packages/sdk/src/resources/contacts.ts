@@ -12,10 +12,18 @@ import type {
   UpdateContactOptions,
   UpsertedContact
 } from '../types/contacts'
+import { ContactImports } from './contact-imports'
+import { ContactTopics } from './contact-topics'
 
 /** Contacts, addressed by email address. */
 export class Contacts {
-  constructor(private readonly transport: Transport) {}
+  readonly imports: ContactImports
+  readonly topics: ContactTopics
+
+  constructor(private readonly transport: Transport) {
+    this.imports = new ContactImports(transport)
+    this.topics = new ContactTopics(transport)
+  }
 
   /**
    * Creates the contact, or updates the one with this email (HTTP 200 instead of
@@ -86,6 +94,17 @@ export class Contacts {
     return this.transport.post<Contact, UnsubscribeContactOptions>(
       RequestPath.of('/contacts/{email}/unsubscribe', { email }),
       payload,
+      options
+    )
+  }
+
+  removeFromList(
+    email: string,
+    listId: string,
+    options: RequestOptions = {}
+  ): Promise<NulistResponse<Contact>> {
+    return this.transport.delete<Contact>(
+      RequestPath.of('/contacts/{email}/lists/{listId}', { email, listId }),
       options
     )
   }

@@ -2,9 +2,17 @@ import { z } from 'zod'
 import { API_KEY_SCOPES, grants } from '../auth/permissions'
 import type { PermissionRequest } from '../auth/permissions'
 import type { BroadcastListStats, BroadcastProgress } from '../types/broadcasts'
+import type { ImportSubscriptionStatus } from '../types/contacts'
+import type { DeliverabilityHealth, LinkClickStat } from '../types/analytics'
 import type {
   ApiKeyScope,
   AudienceDefinition,
+  ImportMode,
+  ImportStatus,
+  JsonValue,
+  LimitSettings,
+  MetricPoint,
+  SuppressionReason,
   BroadcastStatus,
   ContactStatus,
   JsonObject,
@@ -27,8 +35,22 @@ import {
   contactFilterSchema,
   contactUpdateSchema
 } from './contacts'
+import {
+  MAX_IMPORT_CSV_BYTES,
+  importModeSchema,
+  importMappingSchema,
+  importSubscriptionStatusSchema
+} from './imports'
 import { listInputSchema, listUpdateSchema } from './lists'
-import { MESSAGE_STATUSES } from './logs'
+import { HTTP_METHODS, MESSAGE_STATUSES, STATUS_CLASSES, analyticsQuerySchema } from './logs'
+import { segmentInputSchema, segmentUpdateSchema } from './segments'
+import { SUPPRESSION_REASONS, suppressionEmailParamsSchema } from './suppressions'
+import { topicInputSchema, topicUpdateSchema } from './topics'
+import {
+  WEBHOOK_DELIVERY_STATUSES,
+  webhookEndpointInputSchema,
+  webhookEndpointUpdateSchema
+} from './webhooks'
 import {
   templateEditorSchema,
   templateKindSchema,
@@ -36,6 +58,7 @@ import {
   templateUpdateSchema
 } from './templates'
 import type { TemplateIssue } from './templates'
+import type { WebhookEventType } from '../utils/webhook-events'
 
 /**
  * Public REST API v1: request schemas, response shapes and the endpoint
@@ -72,6 +95,10 @@ export const v1UnsubscribeSchema = z
   })
   .nullish()
   .transform((value) => value ?? {})
+
+export const v1ContactListParamsSchema = v1ContactParamsSchema.extend({
+  listId: z.uuid('listId must be a UUID')
+})
 
 export const v1EmailParamsSchema = z.object({ id: z.uuid('Email id must be a UUID') })
 
@@ -189,6 +216,113 @@ export const v1TemplateUpdateSchema = templateUpdateSchema.omit({ design: true }
 
 export type V1TemplateUpdateInput = z.infer<typeof v1TemplateUpdateSchema>
 
+const v1EmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(320)
+  .pipe(z.email('Enter a valid email address'))
+
+export const v1EmailUpdateSchema = z.object({
+  scheduledAt: z.iso.datetime({
+    offset: true,
+    error: 'scheduledAt must be an ISO 8601 date-time, e.g. 2026-05-01T09:00:00Z'
+  })
+})
+
+export type V1EmailUpdateInput = z.infer<typeof v1EmailUpdateSchema>
+
+export const v1EmailMetricsQuerySchema = analyticsQuerySchema
+
+export type V1EmailMetricsQuery = z.infer<typeof v1EmailMetricsQuerySchema>
+
+export const v1TopicCreateSchema = topicInputSchema
+
+export type V1TopicCreateInput = z.infer<typeof v1TopicCreateSchema>
+
+export const v1TopicUpdateSchema = topicUpdateSchema
+
+export type V1TopicUpdateInput = z.infer<typeof v1TopicUpdateSchema>
+
+export const v1ContactTopicsUpdateSchema = z.object({
+  topics: z
+    .array(z.object({ id: z.uuid('Topic ids must be UUIDs'), subscribed: z.boolean() }))
+    .min(1, 'Send at least one topic')
+    .max(50)
+})
+
+export type V1ContactTopicsUpdateInput = z.infer<typeof v1ContactTopicsUpdateSchema>
+
+export const v1SegmentCreateSchema = segmentInputSchema
+
+export type V1SegmentCreateInput = z.infer<typeof v1SegmentCreateSchema>
+
+export const v1SegmentUpdateSchema = segmentUpdateSchema
+
+export type V1SegmentUpdateInput = z.infer<typeof v1SegmentUpdateSchema>
+
+export const v1SuppressionListQuerySchema = v1PageQuerySchema.extend({
+  q: z.string().trim().max(200).optional(),
+  reason: z.enum(SUPPRESSION_REASONS).optional()
+})
+
+export type V1SuppressionListQuery = z.infer<typeof v1SuppressionListQuerySchema>
+
+export const v1SuppressionCreateSchema = z.object({ email: v1EmailSchema })
+
+export const v1SuppressionParamsSchema = suppressionEmailParamsSchema
+
+export const v1SuppressionBatchSchema = z.object({
+  emails: z.array(v1EmailSchema).min(1, 'Send at least one email').max(100)
+})
+
+export type V1SuppressionBatchInput = z.infer<typeof v1SuppressionBatchSchema>
+
+export const v1WebhookCreateSchema = webhookEndpointInputSchema
+
+export type V1WebhookCreateInput = z.infer<typeof v1WebhookCreateSchema>
+
+export const v1WebhookUpdateSchema = webhookEndpointUpdateSchema
+
+export type V1WebhookUpdateInput = z.infer<typeof v1WebhookUpdateSchema>
+
+export const v1WebhookDeliveryListQuerySchema = v1PageQuerySchema.extend({
+  status: z.enum(WEBHOOK_DELIVERY_STATUSES).optional()
+})
+
+export type V1WebhookDeliveryListQuery = z.infer<typeof v1WebhookDeliveryListQuerySchema>
+
+export const v1WebhookDeliveryParamsSchema = z.object({
+  id: z.uuid('id must be a UUID'),
+  deliveryId: z.uuid('deliveryId must be a UUID')
+})
+
+export const v1ImportCreateSchema = z.object({
+  fileName: z.string().trim().min(1).max(255).default('api.csv'),
+  csv: z
+    .string()
+    .min(1, 'The CSV is empty')
+    .max(MAX_IMPORT_CSV_BYTES, 'The CSV is larger than 50 MB'),
+  mapping: importMappingSchema,
+  mode: importModeSchema.default('merge'),
+  listId: z.uuid('listId must be a UUID').nullish(),
+  subscriptionStatus: importSubscriptionStatusSchema.default('confirmed')
+})
+
+export type V1ImportCreateInput = z.infer<typeof v1ImportCreateSchema>
+
+export const v1LogListQuerySchema = v1PageQuerySchema.extend({
+  method: z.enum(HTTP_METHODS).optional(),
+  status: z.enum(STATUS_CLASSES).optional(),
+  apiKeyId: z.uuid('apiKeyId must be a UUID').optional()
+})
+
+export type V1LogListQuery = z.infer<typeof v1LogListQuerySchema>
+
+export const v1LogParamsSchema = z.object({
+  id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
+})
+
 // ---------------------------------------------------------------------------
 // Response shapes
 // ---------------------------------------------------------------------------
@@ -250,7 +384,15 @@ export interface V1ContactSummary {
 }
 
 /** Resources a DELETE can remove. */
-export type V1DeletableObject = 'contact' | 'mailing_list' | 'broadcast' | 'template'
+export type V1DeletableObject =
+  | 'contact'
+  | 'mailing_list'
+  | 'broadcast'
+  | 'template'
+  | 'topic'
+  | 'segment'
+  | 'suppression'
+  | 'webhook'
 
 export interface V1DeletedResource<O extends V1DeletableObject = 'contact'> {
   id: string
@@ -363,6 +505,149 @@ export interface V1SegmentContact {
   createdAt: string
 }
 
+export interface V1Topic {
+  id: string
+  object: 'topic'
+  name: string
+  description: string | null
+  defaultSubscribed: boolean
+  createdAt: string
+}
+
+export interface V1ContactTopic {
+  id: string
+  object: 'contact_topic'
+  name: string
+  description: string | null
+  subscribed: boolean
+}
+
+export interface V1Suppression {
+  id: string
+  object: 'suppression'
+  email: string
+  reason: SuppressionReason
+  source: string | null
+  createdAt: string
+}
+
+export interface V1SuppressionBatchResult {
+  object: 'suppression_batch'
+  added: string[]
+  removed: string[]
+  skipped: string[]
+}
+
+export interface V1Webhook {
+  id: string
+  object: 'webhook'
+  url: string
+  description: string | null
+  events: WebhookEventType[]
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface V1WebhookWithSecret extends V1Webhook {
+  secret: string
+}
+
+export type V1WebhookDeliveryStatus = (typeof WEBHOOK_DELIVERY_STATUSES)[number]
+
+export interface V1WebhookDelivery {
+  id: string
+  object: 'webhook_delivery'
+  webhookId: string
+  eventType: string
+  status: V1WebhookDeliveryStatus
+  attempts: number
+  responseStatus: number | null
+  durationMs: number | null
+  lastAttemptAt: string | null
+  createdAt: string
+}
+
+export interface V1WebhookDeliveryDetail extends V1WebhookDelivery {
+  payload: JsonObject
+  responseBody: string | null
+}
+
+export interface V1Import {
+  id: string
+  object: 'import'
+  fileName: string
+  status: ImportStatus
+  mode: ImportMode
+  listId: string | null
+  totalRows: number
+  processedRows: number
+  createdCount: number
+  updatedCount: number
+  skippedCount: number
+  errorCount: number
+  createdAt: string
+  completedAt: string | null
+}
+
+export interface V1ImportError {
+  row: number
+  email: string | null
+  message: string
+}
+
+export interface V1ImportDetail extends V1Import {
+  subscriptionStatus: ImportSubscriptionStatus
+  errors: V1ImportError[]
+}
+
+export interface V1EmailMetrics {
+  object: 'email_metrics'
+  period: { start: string; end: string; days: number }
+  totals: Omit<MetricPoint, 'date'>
+  series: MetricPoint[]
+  health: DeliverabilityHealth
+}
+
+export interface V1ClickedLink extends LinkClickStat {
+  object: 'clicked_link'
+}
+
+export interface V1ClickedLinks {
+  object: 'list'
+  data: V1ClickedLink[]
+}
+
+export interface V1UsageItem {
+  key: keyof LimitSettings
+  label: string
+  used: number
+  limit: number
+  unit: string | null
+}
+
+export interface V1Usage {
+  object: 'usage'
+  data: V1UsageItem[]
+}
+
+export interface V1Log {
+  id: number
+  object: 'log'
+  method: string
+  path: string
+  statusCode: number
+  durationMs: number
+  apiKeyId: string | null
+  createdAt: string
+}
+
+export interface V1LogDetail extends V1Log {
+  userAgent: string | null
+  requestBody: JsonValue | null
+  responseBody: JsonValue | null
+}
+
 // ---------------------------------------------------------------------------
 // Endpoint catalogue (dashboard reference)
 // ---------------------------------------------------------------------------
@@ -402,7 +687,31 @@ export const V1_PERMISSIONS = {
   readTemplate: { template: ['read'] },
   createTemplate: { template: ['create'] },
   updateTemplate: { template: ['update'] },
-  deleteTemplate: { template: ['delete'] }
+  deleteTemplate: { template: ['delete'] },
+  duplicateTemplate: { template: ['create'] },
+  duplicateBroadcast: { broadcast: ['create'] },
+  readBroadcastLinks: { broadcast: ['read'], analytics: ['read'] },
+  readEmailMetrics: { analytics: ['read'] },
+  readTopic: { topic: ['read'] },
+  createTopic: { topic: ['create'] },
+  updateTopic: { topic: ['update'] },
+  deleteTopic: { topic: ['delete'] },
+  readContactTopics: { contact: ['read'], topic: ['read'] },
+  updateContactTopics: { contact: ['update'], topic: ['read'] },
+  importContacts: { contact: ['import'] },
+  readImport: { contact: ['read'] },
+  createSegment: { segment: ['create'] },
+  updateSegment: { segment: ['update'] },
+  deleteSegment: { segment: ['delete'] },
+  readSuppression: { suppression: ['read'] },
+  createSuppression: { suppression: ['create'] },
+  deleteSuppression: { suppression: ['delete'] },
+  readWebhook: { webhook: ['read'] },
+  createWebhook: { webhook: ['create'] },
+  updateWebhook: { webhook: ['update'] },
+  deleteWebhook: { webhook: ['delete'] },
+  readUsage: { settings: ['read'] },
+  readLog: { log: ['read'] }
 } as const satisfies Record<string, PermissionRequest>
 
 export const V1_ENDPOINTS: readonly V1Endpoint[] = [
@@ -473,6 +782,13 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
     path: '/api/v1/contacts/{email}/unsubscribe',
     permission: V1_PERMISSIONS.unsubscribeContact,
     description: 'Unsubscribe from one list (listId) or from every email.'
+  },
+  {
+    method: 'DELETE',
+    path: '/api/v1/contacts/{email}/lists/{listId}',
+    permission: V1_PERMISSIONS.updateContact,
+    description:
+      'Remove a contact from a list without unsubscribing it; it can be subscribed again later.'
   },
   {
     method: 'GET',
@@ -594,6 +910,223 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
     path: '/api/v1/templates/{id}',
     permission: V1_PERMISSIONS.deleteTemplate,
     description: 'Delete a template not used by a scheduled or sending broadcast.'
+  },
+  {
+    method: 'PATCH',
+    path: '/api/v1/emails/{id}',
+    permission: V1_PERMISSIONS.sendEmail,
+    description: 'Reschedule a scheduled email (scheduledAt).'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/emails/metrics',
+    permission: V1_PERMISSIONS.readEmailMetrics,
+    description:
+      'Daily sent, delivered, opened, clicked, bounced and complained counts with deliverability health (range or from/to).'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/contacts/{email}/topics',
+    permission: V1_PERMISSIONS.readContactTopics,
+    description: "List the topics of the organization with the contact's effective subscription."
+  },
+  {
+    method: 'PATCH',
+    path: '/api/v1/contacts/{email}/topics',
+    permission: V1_PERMISSIONS.updateContactTopics,
+    description: 'Opt a contact in or out of topics.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/contacts/imports',
+    permission: V1_PERMISSIONS.readImport,
+    description: 'List contact imports, newest first (page, pageSize).'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/contacts/imports',
+    permission: V1_PERMISSIONS.importContacts,
+    description: 'Import contacts from CSV text with a column mapping; runs in the background.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/contacts/imports/{id}',
+    permission: V1_PERMISSIONS.readImport,
+    description: 'Retrieve an import with its progress and row errors.'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/segments',
+    permission: V1_PERMISSIONS.createSegment,
+    description: 'Create a dynamic segment from rules.'
+  },
+  {
+    method: 'PATCH',
+    path: '/api/v1/segments/{id}',
+    permission: V1_PERMISSIONS.updateSegment,
+    description: 'Rename a segment or change its rules.'
+  },
+  {
+    method: 'DELETE',
+    path: '/api/v1/segments/{id}',
+    permission: V1_PERMISSIONS.deleteSegment,
+    description: 'Delete a segment not used by a scheduled or sending broadcast.'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/broadcasts/{id}/duplicate',
+    permission: V1_PERMISSIONS.duplicateBroadcast,
+    description: 'Copy a broadcast into a new draft.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/broadcasts/{id}/links',
+    permission: V1_PERMISSIONS.readBroadcastLinks,
+    description: 'Links clicked in a broadcast, by unique clicks (top 20).'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/templates/{id}/duplicate',
+    permission: V1_PERMISSIONS.duplicateTemplate,
+    description: 'Copy a template by id or slug.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/topics',
+    permission: V1_PERMISSIONS.readTopic,
+    description: 'List topics.'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/topics',
+    permission: V1_PERMISSIONS.createTopic,
+    description: 'Create a topic (defaultSubscribed sets the opt-in default).'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/topics/{id}',
+    permission: V1_PERMISSIONS.readTopic,
+    description: 'Retrieve a topic.'
+  },
+  {
+    method: 'PATCH',
+    path: '/api/v1/topics/{id}',
+    permission: V1_PERMISSIONS.updateTopic,
+    description: 'Rename a topic or change its default.'
+  },
+  {
+    method: 'DELETE',
+    path: '/api/v1/topics/{id}',
+    permission: V1_PERMISSIONS.deleteTopic,
+    description: 'Delete a topic not used by a scheduled or sending broadcast.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/suppressions',
+    permission: V1_PERMISSIONS.readSuppression,
+    description: 'List suppressed addresses (page, pageSize, q, reason).'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/suppressions',
+    permission: V1_PERMISSIONS.createSuppression,
+    description: 'Suppress an address manually.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/suppressions/{email}',
+    permission: V1_PERMISSIONS.readSuppression,
+    description: 'Retrieve the suppression of an address.'
+  },
+  {
+    method: 'DELETE',
+    path: '/api/v1/suppressions/{email}',
+    permission: V1_PERMISSIONS.deleteSuppression,
+    description: 'Lift the suppression of an address.'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/suppressions/batch',
+    permission: V1_PERMISSIONS.createSuppression,
+    description: 'Suppress up to 100 addresses; already suppressed ones are skipped.'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/suppressions/batch/remove',
+    permission: V1_PERMISSIONS.deleteSuppression,
+    description: 'Lift up to 100 suppressions; addresses not suppressed are skipped.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/webhooks',
+    permission: V1_PERMISSIONS.readWebhook,
+    description: 'List webhook endpoints.'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/webhooks',
+    permission: V1_PERMISSIONS.createWebhook,
+    description: 'Create a webhook endpoint; the answer carries its signing secret.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/webhooks/{id}',
+    permission: V1_PERMISSIONS.readWebhook,
+    description: 'Retrieve a webhook endpoint.'
+  },
+  {
+    method: 'PATCH',
+    path: '/api/v1/webhooks/{id}',
+    permission: V1_PERMISSIONS.updateWebhook,
+    description: 'Change the URL, events, description or enabled flag of an endpoint.'
+  },
+  {
+    method: 'DELETE',
+    path: '/api/v1/webhooks/{id}',
+    permission: V1_PERMISSIONS.deleteWebhook,
+    description: 'Delete a webhook endpoint and its deliveries.'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/webhooks/{id}/rotate-secret',
+    permission: V1_PERMISSIONS.updateWebhook,
+    description: 'Replace the signing secret of an endpoint; the answer carries the new one.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/webhooks/{id}/deliveries',
+    permission: V1_PERMISSIONS.readWebhook,
+    description: 'List the deliveries of an endpoint, newest first (page, pageSize, status).'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/webhooks/{id}/deliveries/{deliveryId}',
+    permission: V1_PERMISSIONS.readWebhook,
+    description: 'Retrieve a delivery with its payload and the last response.'
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/webhooks/{id}/deliveries/{deliveryId}/replay',
+    permission: V1_PERMISSIONS.updateWebhook,
+    description: 'Send a delivery again.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/usage',
+    permission: V1_PERMISSIONS.readUsage,
+    description: 'Usage of the organization against its limits.'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/logs',
+    permission: V1_PERMISSIONS.readLog,
+    description: 'List API requests, newest first (page, pageSize, method, status, apiKeyId).'
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/logs/{id}',
+    permission: V1_PERMISSIONS.readLog,
+    description: 'Retrieve an API request with its recorded payloads.'
   }
 ]
 

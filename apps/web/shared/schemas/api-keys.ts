@@ -20,7 +20,8 @@ export const API_KEY_SCOPE_OPTIONS = [
   {
     value: 'full',
     label: 'Full access',
-    description: 'Every API endpoint: contacts, lists, broadcasts and sending.'
+    description:
+      'Every API endpoint: contacts, lists, segments, topics, broadcasts, templates, webhooks and sending.'
   }
 ] as const satisfies readonly ApiKeyScopeOption[]
 

@@ -118,7 +118,7 @@ export class ContactExporter {
 
       yield (
         Papa.unparse({ fields, data }, { header: first, escapeFormulae: true, newline: '\r\n' }) +
-          '\r\n'
+        '\r\n'
       )
       first = false
 

@@ -104,3 +104,51 @@ export type SendEmailOptions = SendTemplateEmailOptions | SendHtmlEmailOptions
 export interface ListEmailsOptions extends PageParams {
   status?: EmailStatus
 }
+
+export interface UpdateEmailOptions {
+  scheduledAt: string
+}
+
+export interface EmailMetricsOptions {
+  range?: '7d' | '30d' | '90d'
+  from?: string
+  to?: string
+}
+
+export interface EmailMetricPoint {
+  date: string
+  sent: number
+  delivered: number
+  opened: number
+  clicked: number
+  bounced: number
+  complained: number
+}
+
+export type DeliverabilityStatus = 'healthy' | 'warning' | 'critical'
+
+export interface DeliverabilityHealth {
+  bounceRate: number
+  complaintRate: number
+  thresholds: {
+    bounceWarn: number
+    bounceCritical: number
+    complaintWarn: number
+    complaintCritical: number
+  }
+  status: DeliverabilityStatus
+  bounceStatus: DeliverabilityStatus
+  complaintStatus: DeliverabilityStatus
+  sent: number
+  bounced: number
+  complained: number
+  windowDays: number
+}
+
+export interface EmailMetrics {
+  object: 'email_metrics'
+  period: { start: string; end: string; days: number }
+  totals: Omit<EmailMetricPoint, 'date'>
+  series: EmailMetricPoint[]
+  health: DeliverabilityHealth
+}

@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNull, or } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { emailEvents, messages } from '../../db/schema'
 import type {
@@ -10,6 +10,7 @@ import type {
   TransactionalSendInput,
   TransactionalSendResult
 } from '../../../shared/schemas/transactional'
+import { MAX_SCHEDULE_DAYS } from '../../../shared/schemas/transactional'
 import type { V1EmailListQuery, V1Page } from '../../../shared/schemas/v1'
 import type { MessageStatus } from '../../../shared/types/domain'
 import type { ApiKeyIdentity } from '../api/ApiKeyVerifier'
@@ -17,7 +18,13 @@ import { V1Presenter } from '../api/V1Presenter'
 import type { AuditLogger } from '../audit/AuditLogger'
 import type { ContactService } from '../contacts/ContactService'
 import type { Actor } from '../core/actor'
-import { ConflictError, DomainError, InvalidStateError, NotFoundError } from '../core/errors'
+import {
+  ConflictError,
+  DomainError,
+  InvalidStateError,
+  NotFoundError,
+  ValidationError
+} from '../core/errors'
 import type { JobLauncher } from '../core/jobs'
 import type { MessageSender } from '../email/MessageSender'
 import type { LimitService } from '../limits/LimitService'
@@ -434,6 +441,115 @@ export class TransactionalService {
     return TransactionalPresenter.email(row)
   }
 
+  async reschedule(
+    id: string,
+    scheduledAt: Date,
+    actor: Actor,
+    now = Date.now()
+  ): Promise<TransactionalEmail> {
+    if (scheduledAt.getTime() <= now) throw new ValidationError('scheduledAt must be in the future')
+
+    if (scheduledAt.getTime() > now + MAX_SCHEDULE_DAYS * DAY_MS)
+      throw new ValidationError(`Emails can be scheduled at most ${MAX_SCHEDULE_DAYS} days ahead`)
+
+    const current = await this.findOrFail(id)
+
+    if (current.status !== 'scheduled') {
+      throw new InvalidStateError(
+        `Only scheduled emails can be rescheduled; this email is ${current.status}.`
+      )
+    }
+
+    const [moved] = await this.db
+      .update(messages)
+      .set({ scheduledAt, runId: null })
+      .where(this.scheduledWithRun(id, current.runId))
+      .returning({ id: messages.id })
+
+    if (!moved) return this.rejectReschedule(id)
+
+    let runId: string
+
+    try {
+      runId = await this.jobs.sendTransactional(this.scope.organizationId, id)
+    } catch (cause) {
+      console.error('[transactional] could not start the rescheduled delivery', id, cause)
+      await this.db
+        .update(messages)
+        .set({ scheduledAt: current.scheduledAt, runId: current.runId })
+        .where(and(this.scheduledWithRun(id, null), eq(messages.scheduledAt, scheduledAt)))
+      throw new DomainError(
+        'The email could not be rescheduled and keeps its previous time. Try again later.',
+        503,
+        'internal_error'
+      )
+    }
+
+    const [row] = await this.db
+      .update(messages)
+      .set({ runId })
+      .where(and(this.scheduledWithRun(id, null), eq(messages.scheduledAt, scheduledAt)))
+      .returning()
+
+    if (!row) {
+      await this.cancelRun(runId)
+      await this.cancelRun(current.runId)
+
+      return this.rejectReschedule(id)
+    }
+
+    await this.cancelRun(current.runId)
+
+    await this.audit.log(actor, {
+      action: 'email.rescheduled',
+      entityType: 'email',
+      entityId: id,
+      summary: `Rescheduled the email to ${row.toEmail}`,
+      changes: {
+        scheduledAt: {
+          from: current.scheduledAt?.toISOString() ?? null,
+          to: scheduledAt.toISOString()
+        }
+      }
+    })
+
+    return TransactionalPresenter.email(row)
+  }
+
+  private scheduledWithRun(id: string, runId: string | null) {
+    return and(
+      this.messageById(id),
+      eq(messages.kind, 'transactional'),
+      eq(messages.status, 'scheduled'),
+      runId === null ? isNull(messages.runId) : eq(messages.runId, runId)
+    )
+  }
+
+  private async rejectReschedule(id: string): Promise<never> {
+    const latest = await this.findOrFail(id)
+
+    if (latest.status === 'scheduled') {
+      throw new ConflictError(
+        'The email was rescheduled by another request; read it and try again.',
+        'concurrent_update'
+      )
+    }
+
+    throw new InvalidStateError(
+      `Only scheduled emails can be rescheduled; this email is ${latest.status}.`
+    )
+  }
+
+  private async cancelRun(runId: string | null): Promise<void> {
+    if (!runId) return
+
+    try {
+      await this.jobs.cancel(runId)
+    } catch (cause) {
+      console.warn('[transactional] could not cancel workflow run', runId, cause)
+    }
+  }
+
   /** Dashboard data. API traffic is added by the endpoint (ApiLogService). */
   async overview(now = new Date()): Promise<Omit<TransactionalOverview, 'api'>> {
     const t = now.getTime()
@@ -467,18 +583,21 @@ export class TransactionalService {
   }
 
   /** Hands the stored content to the provider. Retryable provider errors propagate (ProviderError). */
-  async deliver(messageId: string): Promise<DeliveryResult> {
+  async deliver(messageId: string, runId?: string): Promise<DeliveryResult> {
     let row = await this.findOrFail(messageId)
+    const ownedByRun = runId ? or(isNull(messages.runId), eq(messages.runId, runId)) : undefined
 
     if (row.status === 'scheduled') {
       const [released] = await this.db
         .update(messages)
         .set({ status: 'queued' })
-        .where(and(this.messageById(messageId), eq(messages.status, 'scheduled')))
+        .where(and(this.messageById(messageId), eq(messages.status, 'scheduled'), ownedByRun))
         .returning()
 
       row = released ?? (await this.findOrFail(messageId))
     }
+
+    if (runId && row.runId && row.runId !== runId) return this.result(row, true)
 
     if (!['queued', 'sending'].includes(row.status)) return this.result(row, true)
 

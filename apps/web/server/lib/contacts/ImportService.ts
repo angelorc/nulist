@@ -1,15 +1,16 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, count, desc, eq } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { Database } from '../../db/client'
 import { importRows, imports, lists } from '../../db/schema'
 import type { ImportCreateData } from '../../../shared/schemas/imports'
 import type { ImportDetail, ImportSummary } from '../../../shared/types/contacts'
-import type { ImportRowError } from '../../../shared/types/domain'
+import type { ImportRowError, Paginated } from '../../../shared/types/domain'
 import type { AuditLogger } from '../audit/AuditLogger'
 import { SYSTEM_ACTOR } from '../core/actor'
 import type { Actor } from '../core/actor'
 import { NotFoundError, ValidationError } from '../core/errors'
 import type { JobLauncher } from '../core/jobs'
+import { Page } from '../core/pagination'
 import type { LimitService } from '../limits/LimitService'
 import type { ContactService } from './ContactService'
 import { CsvReader } from './CsvReader'
@@ -89,6 +90,22 @@ export class ImportService {
 
     return rows.map(
       ({ mapping: _mapping, subscription: _subscription, errors: _errors, ...summary }) => summary
+    )
+  }
+
+  async page(query: { page: number; pageSize: number }): Promise<Paginated<ImportSummary>> {
+    const page = Page.from(query)
+
+    const [rows, [total]] = await Promise.all([
+      this.summaryQuery().orderBy(desc(imports.createdAt)).limit(page.limit).offset(page.offset),
+      this.db.select({ value: count() }).from(imports).where(this.scope.eq(imports.organizationId))
+    ])
+
+    return page.wrap(
+      rows.map(
+        ({ mapping: _mapping, subscription: _subscription, errors: _errors, ...summary }) => summary
+      ),
+      total?.value ?? 0
     )
   }
 

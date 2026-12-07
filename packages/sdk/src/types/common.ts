@@ -15,7 +15,15 @@ export interface Page<T> {
 }
 
 /** Resources a `remove` call deletes. */
-export type DeletableObject = 'contact' | 'mailing_list' | 'broadcast' | 'template'
+export type DeletableObject =
+  | 'contact'
+  | 'mailing_list'
+  | 'broadcast'
+  | 'template'
+  | 'topic'
+  | 'segment'
+  | 'suppression'
+  | 'webhook'
 
 export interface DeletedResource<O extends DeletableObject> {
   id: string

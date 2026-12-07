@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, inArray } from 'drizzle-orm'
+import { and, count, desc, eq, ilike, inArray, notInArray } from 'drizzle-orm'
 import type { Database, Executor } from '../../db/client'
 import { suppressions } from '../../db/schema'
 import type { MessageKind, SuppressionReason } from '../../../shared/types/domain'
@@ -73,6 +73,60 @@ export class SuppressionService {
     if (!row) throw new InvalidStateError('Could not record the suppression')
 
     return row
+  }
+
+  async addNew(emails: readonly string[], reason: SuppressionReason, source: string, tx: Executor) {
+    if (!emails.length) return []
+
+    return tx
+      .insert(suppressions)
+      .values(
+        emails.map((email) =>
+          this.scope.values({ email: SuppressionService.normalize(email), reason, source })
+        )
+      )
+      .onConflictDoNothing({ target: [suppressions.organizationId, suppressions.email] })
+      .returning()
+  }
+
+  async removeAll(emails: readonly string[], tx: Executor) {
+    if (!emails.length) return []
+
+    return tx
+      .delete(suppressions)
+      .where(
+        and(
+          this.scope.eq(suppressions.organizationId),
+          inArray(
+            suppressions.email,
+            emails.map((email) => SuppressionService.normalize(email))
+          )
+        )
+      )
+      .returning()
+  }
+
+  async addMany(
+    emails: readonly string[],
+    reason: SuppressionReason,
+    source: string,
+    tx: Executor = this.db,
+    options: { keep?: readonly SuppressionReason[] } = {}
+  ): Promise<void> {
+    const unique = [...new Set(emails.map((email) => SuppressionService.normalize(email)))]
+
+    if (!unique.length) return
+
+    await tx
+      .insert(suppressions)
+      .values(this.scope.valuesMany(unique.map((email) => ({ email, reason, source }))))
+      .onConflictDoUpdate({
+        target: [suppressions.organizationId, suppressions.email],
+        set: { reason, source },
+        setWhere: options.keep?.length
+          ? notInArray(suppressions.reason, [...options.keep])
+          : undefined
+      })
   }
 
   /**

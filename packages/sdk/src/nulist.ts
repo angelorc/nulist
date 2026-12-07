@@ -6,8 +6,13 @@ import { Broadcasts } from './resources/broadcasts'
 import { Contacts } from './resources/contacts'
 import { Batch, Emails } from './resources/emails'
 import { Lists } from './resources/lists'
+import { Logs } from './resources/logs'
 import { Segments } from './resources/segments'
+import { Suppressions } from './resources/suppressions'
 import { Templates } from './resources/templates'
+import { Topics } from './resources/topics'
+import { Usage } from './resources/usage'
+import { Webhooks } from './resources/webhooks'
 
 const DEFAULT_USER_AGENT = `nulist-node:${version}`
 
@@ -72,6 +77,11 @@ export class Nulist {
   readonly segments: Segments
   readonly broadcasts: Broadcasts
   readonly templates: Templates
+  readonly topics: Topics
+  readonly suppressions: Suppressions
+  readonly webhooks: Webhooks
+  readonly usage: Usage
+  readonly logs: Logs
 
   /** @param key API key (`ml_…`); defaults to `NULIST_API_KEY`. */
   constructor(key?: string, options: NulistOptions = {}) {
@@ -106,6 +116,11 @@ export class Nulist {
     this.segments = new Segments(transport)
     this.broadcasts = new Broadcasts(transport)
     this.templates = new Templates(transport)
+    this.topics = new Topics(transport)
+    this.suppressions = new Suppressions(transport)
+    this.webhooks = new Webhooks(transport)
+    this.usage = new Usage(transport)
+    this.logs = new Logs(transport)
   }
 }
 
