@@ -177,6 +177,24 @@ export class ContactService {
     }
   }
 
+  protected async notifyMany(
+    type: WebhookEventType,
+    items: readonly ContactWebhookPayload[]
+  ): Promise<void> {
+    if (!items.length) return
+
+    try {
+      await this.webhooks.enqueue(
+        this.db,
+        type,
+        sql`select value as data from jsonb_array_elements(${JSON.stringify(items)}::jsonb)`
+      )
+      await this.webhooks.wake()
+    } catch (error) {
+      console.error(`[contacts] failed to dispatch ${type} webhooks`, error)
+    }
+  }
+
   protected async deleteContacts(ids: string[]): Promise<void> {
     await this.db.transaction(async (tx) => {
       await this.segmentMemberships.exitContacts(tx, ids)
@@ -809,15 +827,17 @@ export class ContactService {
           changes: { emails: targets.map((c) => c.email).slice(0, 100) }
         })
 
-        for (const c of targets) await this.notify('contact.deleted', { id: c.id, email: c.email })
+        await this.notifyMany(
+          'contact.deleted',
+          targets.map((c) => ({ id: c.id, email: c.email }))
+        )
 
         return { affected: targets.length }
       }
 
       case 'unsubscribe': {
         const active = targets.filter((c) => c.status !== 'unsubscribed')
-
-        for (const c of active) await this.unsubscribe(c.id, null, actor, `admin:${actor.label}`)
+        await this.unsubscribeEverywhere(active, actor, `admin:${actor.label}`)
 
         return { affected: active.length }
       }
@@ -854,13 +874,15 @@ export class ContactService {
         } else {
           const byId = new Map(targets.map((c) => [c.id, c]))
 
-          for (const id of writtenIds)
-            await this.notify('contact.subscribed', {
+          await this.notifyMany(
+            'contact.subscribed',
+            writtenIds.map((id) => ({
               id,
               email: byId.get(id)?.email,
               listId: list.id,
               listName: list.name
-            })
+            }))
+          )
         }
 
         return { affected: written.length }
@@ -909,15 +931,16 @@ export class ContactService {
 
         const byId = new Map(targets.map((c) => [c.id, c]))
 
-        for (const id of removed) {
-          await this.notify('contact.unsubscribed', {
+        await this.notifyMany(
+          'contact.unsubscribed',
+          removed.map((id) => ({
             id,
             email: byId.get(id)?.email,
             listId: list.id,
             listName: list.name,
             source: `admin:${actor.label}`
-          })
-        }
+          }))
+        )
 
         return { affected: removed.length }
       }
@@ -945,6 +968,60 @@ export class ContactService {
   // ---------------------------------------------------------------------------
   // Internals
   // ---------------------------------------------------------------------------
+  private async unsubscribeEverywhere(
+    targets: readonly ContactRow[],
+    actor: Actor,
+    source: string
+  ): Promise<void> {
+    if (!targets.length) return
+    const ids = targets.map((c) => c.id)
+
+    await this.db.transaction(async (tx) => {
+      await new SubscriptionWriter(this.scope, tx).removeMany(ids, null)
+      await tx
+        .update(contacts)
+        .set({ status: 'unsubscribed' })
+        .where(
+          and(
+            this.scope.eq(contacts.organizationId),
+            inArray(contacts.id, ids),
+            eq(contacts.status, 'active')
+          )
+        )
+      await this.suppressions.addMany(
+        targets.map((c) => c.email),
+        'unsubscribe',
+        source,
+        tx,
+        { keep: [...HARD_SUPPRESSIONS] }
+      )
+      await tx.insert(emailEvents).values(
+        this.scope.valuesMany(
+          targets.map((c) => ({
+            contactId: c.id,
+            type: 'unsubscribe' as const,
+            data: { scope: 'global', listId: null, listName: null, source }
+          }))
+        )
+      )
+      await this.audit.log(
+        actor,
+        {
+          action: 'contact.bulk_unsubscribed',
+          entityType: 'contact',
+          summary: `Unsubscribed ${contactCount(targets.length)} from all emails`,
+          changes: { emails: targets.map((c) => c.email).slice(0, 100), source }
+        },
+        tx
+      )
+    })
+
+    await this.notifyMany(
+      'contact.unsubscribed',
+      targets.map((c) => ({ id: c.id, email: c.email, listId: null, listName: null, source }))
+    )
+  }
+
   /** A list of the organization (another organization's id → NotFoundError). */
   private async findListOrFail(listId: string): Promise<typeof lists.$inferSelect> {
     const [list] = await this.db
