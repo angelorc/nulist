@@ -460,12 +460,24 @@ export class TransactionalService {
       )
     }
 
+    const [moved] = await this.db
+      .update(messages)
+      .set({ scheduledAt, runId: null })
+      .where(this.scheduledWithRun(id, current.runId))
+      .returning({ id: messages.id })
+
+    if (!moved) return this.rejectReschedule(id)
+
     let runId: string
 
     try {
       runId = await this.jobs.sendTransactional(this.scope.organizationId, id)
     } catch (cause) {
       console.error('[transactional] could not start the rescheduled delivery', id, cause)
+      await this.db
+        .update(messages)
+        .set({ scheduledAt: current.scheduledAt, runId: current.runId })
+        .where(and(this.scheduledWithRun(id, null), eq(messages.scheduledAt, scheduledAt)))
       throw new DomainError(
         'The email could not be rescheduled and keeps its previous time. Try again later.',
         503,
@@ -475,31 +487,15 @@ export class TransactionalService {
 
     const [row] = await this.db
       .update(messages)
-      .set({ scheduledAt, runId })
-      .where(
-        and(
-          this.messageById(id),
-          eq(messages.kind, 'transactional'),
-          eq(messages.status, 'scheduled'),
-          current.runId === null ? isNull(messages.runId) : eq(messages.runId, current.runId)
-        )
-      )
+      .set({ runId })
+      .where(and(this.scheduledWithRun(id, null), eq(messages.scheduledAt, scheduledAt)))
       .returning()
 
     if (!row) {
       await this.cancelRun(runId)
-      const latest = await this.findOrFail(id)
+      await this.cancelRun(current.runId)
 
-      if (latest.status === 'scheduled') {
-        throw new ConflictError(
-          'The email was rescheduled by another request; read it and try again.',
-          'concurrent_update'
-        )
-      }
-
-      throw new InvalidStateError(
-        `Only scheduled emails can be rescheduled; this email is ${latest.status}.`
-      )
+      return this.rejectReschedule(id)
     }
 
     await this.cancelRun(current.runId)
@@ -518,6 +514,30 @@ export class TransactionalService {
     })
 
     return TransactionalPresenter.email(row)
+  }
+
+  private scheduledWithRun(id: string, runId: string | null) {
+    return and(
+      this.messageById(id),
+      eq(messages.kind, 'transactional'),
+      eq(messages.status, 'scheduled'),
+      runId === null ? isNull(messages.runId) : eq(messages.runId, runId)
+    )
+  }
+
+  private async rejectReschedule(id: string): Promise<never> {
+    const latest = await this.findOrFail(id)
+
+    if (latest.status === 'scheduled') {
+      throw new ConflictError(
+        'The email was rescheduled by another request; read it and try again.',
+        'concurrent_update'
+      )
+    }
+
+    throw new InvalidStateError(
+      `Only scheduled emails can be rescheduled; this email is ${latest.status}.`
+    )
   }
 
   private async cancelRun(runId: string | null): Promise<void> {

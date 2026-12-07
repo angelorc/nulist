@@ -61,6 +61,37 @@ describe('emails.update', () => {
     expect(platform.mail.to('later@example.test')).toHaveLength(1)
   })
 
+  it('starts the new run once the email carries the new time, so it sleeps until then', async () => {
+    const org = await platform.organization('Reschedule plan')
+    const { transactional } = org.services
+
+    const { email } = await transactional.send(
+      scheduled('planned@example.test', new Date(Date.now() + HOUR_MS)),
+      null
+    )
+
+    const later = new Date(Date.now() + 5 * HOUR_MS)
+    const plans: Awaited<ReturnType<typeof transactional.plan>>[] = []
+    const launch = vi.spyOn(platform.jobs, 'sendTransactional')
+
+    launch.mockImplementationOnce(async () => {
+      plans.push(await transactional.plan(email.id))
+
+      return 'run_planned'
+    })
+
+    try {
+      await transactional.reschedule(email.id, later, org.actor)
+    } finally {
+      launch.mockRestore()
+    }
+
+    expect(plans).toHaveLength(1)
+    expect(plans[0]?.action).toBe('deliver')
+    expect(plans[0]?.delayMs).toBeGreaterThan(4 * HOUR_MS)
+    expect(await runOf(email.id)).toBe('run_planned')
+  })
+
   it('lets the run stored on a never rescheduled email deliver it once, even when it wakes early', async () => {
     const org = await platform.organization('Waiting run')
     const { transactional } = org.services
@@ -87,6 +118,7 @@ describe('emails.update', () => {
       null
     )
 
+    const firstRun = await runOf(email.id)
     const winnerAt = new Date(Date.now() + 3 * HOUR_MS)
     const launch = vi.spyOn(platform.jobs, 'sendTransactional')
 
@@ -108,7 +140,9 @@ describe('emails.update', () => {
       scheduledAt: winnerAt.toISOString()
     })
     expect(await runOf(email.id)).not.toBe('run_overtaken')
-    expect(platform.launched('cancel').map(({ args }) => args[0])).toContain('run_overtaken')
+    expect(platform.launched('cancel').map(({ args }) => args[0])).toEqual(
+      expect.arrayContaining(['run_overtaken', firstRun])
+    )
   })
 
   it('keeps the previous time and run when the new run cannot be started', async () => {
