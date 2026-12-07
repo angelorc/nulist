@@ -86,7 +86,8 @@ export type ContactsContract = AllHold<
     Answers<Resolved<ContactApi['list']>, Sdk.Page<Sdk.ContactSummary>>,
     Answers<Resolved<ContactApi['update']>, Sdk.Contact>,
     Answers<Resolved<ContactApi['delete']>, Sdk.DeletedResource<'contact'>>,
-    Answers<Resolved<ContactApi['unsubscribe']>, Sdk.Contact>
+    Answers<Resolved<ContactApi['unsubscribe']>, Sdk.Contact>,
+    Answers<Resolved<ContactApi['removeFromList']>, Sdk.Contact>
   ]
 >
 

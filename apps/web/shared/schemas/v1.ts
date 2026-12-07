@@ -73,6 +73,10 @@ export const v1UnsubscribeSchema = z
   .nullish()
   .transform((value) => value ?? {})
 
+export const v1ContactListParamsSchema = v1ContactParamsSchema.extend({
+  listId: z.uuid('listId must be a UUID')
+})
+
 export const v1EmailParamsSchema = z.object({ id: z.uuid('Email id must be a UUID') })
 
 /** `/api/v1/{lists,broadcasts,segments}/{id}`. */
@@ -473,6 +477,13 @@ export const V1_ENDPOINTS: readonly V1Endpoint[] = [
     path: '/api/v1/contacts/{email}/unsubscribe',
     permission: V1_PERMISSIONS.unsubscribeContact,
     description: 'Unsubscribe from one list (listId) or from every email.'
+  },
+  {
+    method: 'DELETE',
+    path: '/api/v1/contacts/{email}/lists/{listId}',
+    permission: V1_PERMISSIONS.updateContact,
+    description:
+      'Remove a contact from a list without unsubscribing it; it can be subscribed again later.'
   },
   {
     method: 'GET',

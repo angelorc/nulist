@@ -1,8 +1,11 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { publicActor } from '../server/lib/core/actor'
+import { NotFoundError } from '../server/lib/core/errors'
+import { auditQuerySchema } from '../shared/schemas/logs'
 import { preferencesUpdateSchema } from '../shared/schemas/public'
 import { topicInputSchema } from '../shared/schemas/topics'
+import { v1ContactUpsertSchema } from '../shared/schemas/v1'
 import type { SubscriptionStatus } from '../shared/types/domain'
 import { TestPlatform, linkIn, tokenOf } from './support/platform'
 import type { TestOrganization } from './support/platform'
@@ -267,5 +270,63 @@ describe('preferences and unsubscribes', () => {
     expect((await suppressions.find('reader@example.test'))?.reason).toBe('unsubscribe')
     expect(await membership(org, 'reader@example.test', weekly.id)).toBe('unsubscribed')
     expect((await preferences.oneClickUnsubscribe(token)).changed).toBe(false)
+  })
+})
+
+describe('removing from a list', () => {
+  it('moves a contact between lists through the API without unsubscribing it', async () => {
+    const org = await platform.organization('List moves')
+    const waitlist = await org.list('Waitlist')
+    const users = await org.list('Users')
+    const { contactApi, suppressions, audit } = org.services
+    const email = 'early@example.test'
+
+    await contactApi.upsert(
+      v1ContactUpsertSchema.parse({ email, listIds: [waitlist.id] }),
+      org.actor
+    )
+    await contactApi.upsert(v1ContactUpsertSchema.parse({ email, listIds: [users.id] }), org.actor)
+
+    const moved = await contactApi.removeFromList(email, waitlist.id, org.actor)
+
+    expect(moved.status).toBe('active')
+    expect(moved.lists).toEqual([{ id: users.id, name: 'Users', status: 'confirmed' }])
+    expect(await suppressions.find(email)).toBeNull()
+
+    const entries = await audit.list(auditQuerySchema.parse({ q: 'Removed early@example.test' }))
+
+    expect(entries.items).toEqual([
+      expect.objectContaining({
+        action: 'contact.removed_from_list',
+        entityId: moved.id,
+        summary: 'Removed early@example.test from "Waitlist"'
+      })
+    ])
+
+    expect((await contactApi.removeFromList(email, waitlist.id, org.actor)).lists).toHaveLength(1)
+
+    const back = await contactApi.upsert(
+      v1ContactUpsertSchema.parse({ email, listIds: [waitlist.id] }),
+      org.actor
+    )
+
+    expect(back.subscriptions).toEqual([{ listId: waitlist.id, status: 'confirmed' }])
+  })
+
+  it('keeps an unsubscribe on record and ignores lists of other organizations', async () => {
+    const org = await platform.organization('List removal consent')
+    const other = await platform.organization('List removal other')
+    const weekly = await org.list('Weekly')
+    const foreign = await other.list('Foreign')
+    const contact = await org.contact({ email: 'left@example.test', listIds: [weekly.id] })
+    const { contacts, contactApi } = org.services
+
+    await contacts.unsubscribe(contact.id, weekly.id, org.actor, 'preferences')
+
+    expect(await contacts.removeFromList(contact.id, weekly.id, org.actor)).toBe(false)
+    expect(await membership(org, 'left@example.test', weekly.id)).toBe('unsubscribed')
+    await expect(
+      contactApi.removeFromList('left@example.test', foreign.id, org.actor)
+    ).rejects.toBeInstanceOf(NotFoundError)
   })
 })
